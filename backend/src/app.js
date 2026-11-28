@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFound } from './middleware/not-found.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { studentRouter } from './modules/student/student.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 
 export function createApp({ corsOrigins = [], webOrigins = [], authService, trustProxyIp } = {}) {
@@ -18,6 +19,7 @@ export function createApp({ corsOrigins = [], webOrigins = [], authService, trus
   }
   app.use(express.json({ limit: '100kb' }));
   app.use(healthRouter);
+  app.use('/api/student', studentRouter);
   app.use(notFound);
   app.use(errorHandler);
   return app;
