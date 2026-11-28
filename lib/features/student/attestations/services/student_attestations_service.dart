@@ -28,11 +28,14 @@ class StudentAttestation {
 }
 
 class StudentAttestationsService {
-  static const _path = '/student/attestations';
+  static const _path = '/api/student/attestations';
 
   final _dio = Dio(
     BaseOptions(
-      baseUrl: 'http://127.0.0.1:3000',
+      baseUrl: const String.fromEnvironment(
+        'API_BASE_URL',
+        defaultValue: 'http://127.0.0.1:3001',
+      ),
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 5),
     ),
