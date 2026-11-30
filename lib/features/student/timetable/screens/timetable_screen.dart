@@ -13,7 +13,15 @@ class TimetableScreen extends StatefulWidget {
 }
 
 class _TimetableScreenState extends State<TimetableScreen> {
-  static const _demoDay = 'Lundi';
+  static const _weekdays = [
+    'Lundi',
+    'Mardi',
+    'Mercredi',
+    'Jeudi',
+    'Vendredi',
+    'Samedi',
+    'Dimanche',
+  ];
 
   final _service = TimetableService();
   late Future<List<Session>> _sessions;
@@ -70,7 +78,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
   Widget _buildSchedule(List<Session> sessions) {
     final days = _showWeek
         ? sessions.map((session) => session.day).toSet()
-        : {_demoDay};
+        : {_weekdays[DateTime.now().weekday - DateTime.monday]};
     final visibleSessions = sessions.where(
       (session) => days.contains(session.day),
     );

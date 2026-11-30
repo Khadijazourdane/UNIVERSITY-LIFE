@@ -3,6 +3,8 @@ import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/student/absences/screens/absences_screen.dart';
+import 'package:university_life/features/student/attestations/screens/student_attestations_screen.dart';
+import 'package:university_life/features/student/courses/screens/student_courses_screen.dart';
 import 'package:university_life/features/student/grades/screens/grades_screen.dart';
 import 'package:university_life/features/student/timetable/screens/timetable_screen.dart';
 
@@ -73,6 +75,51 @@ class StudentDashboardScreen extends StatelessWidget {
           const SizedBox(height: AppDimensions.space24),
           const Text('Indicateurs', style: AppTextStyles.sectionTitle),
           const SizedBox(height: AppDimensions.space8),
+          Card(
+            child: ListTile(
+              leading: const Icon(
+                Icons.description_outlined,
+                color: AppColors.slate,
+              ),
+              title: const Text('Attestations', style: AppTextStyles.body),
+              trailing: const Icon(Icons.chevron_right, color: AppColors.slate),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const StudentAttestationsScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.picture_as_pdf, color: AppColors.slate),
+              title: const Text('Cours PDF', style: AppTextStyles.body),
+              trailing: const Icon(Icons.chevron_right, color: AppColors.slate),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const StudentCoursesScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.calendar_today, color: AppColors.slate),
+              title: const Text('Emploi du temps', style: AppTextStyles.body),
+              trailing: const Icon(Icons.chevron_right, color: AppColors.slate),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const TimetableScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.grade_outlined, color: AppColors.slate),

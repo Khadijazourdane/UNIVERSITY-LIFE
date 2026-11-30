@@ -7,6 +7,7 @@ import path from 'node:path';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFound } from './middleware/not-found.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { studentRouter } from './modules/student/student.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 import { createTeacherRouter } from './modules/teacher/teacher.routes.js';
 
@@ -56,7 +57,7 @@ export function createApp({
   );
 
   app.use(healthRouter);
-
+  app.use('/api/student', studentRouter);
   app.use(notFound);
   app.use(errorHandler);
 

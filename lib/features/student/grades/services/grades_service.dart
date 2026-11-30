@@ -4,14 +4,17 @@ import 'package:university_life/features/student/grades/models/grade_model.dart'
 class GradesService {
   final _dio = Dio(
     BaseOptions(
-      baseUrl: 'http://127.0.0.1:3000',
+      baseUrl: const String.fromEnvironment(
+        'API_BASE_URL',
+        defaultValue: 'http://127.0.0.1:3001',
+      ),
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 5),
     ),
   );
 
   Future<List<Grade>> fetchGrades() async {
-    final response = await _dio.get<List<dynamic>>('/student/grades');
+    final response = await _dio.get<List<dynamic>>('/api/student/grades');
     final items = response.data;
 
     if (items == null) {
