@@ -1,44 +1,59 @@
+import 'package:dio/dio.dart';
+
 import '../models/course_file_model.dart';
+import '../../services/teacher_api_helper.dart';
 
-/// Données fictives en mémoire (à remplacer par `ApiClient`).
 class TeacherCourseService {
-  final List<CourseFileModel> _courses = [
-    CourseFileModel(
-      id: 'c1',
-      moduleId: 'm1',
-      title: 'Introduction à Flutter',
-      fileName: 'intro_flutter.pdf',
-      group: 'G1',
-      publishedAt: DateTime(2026, 11, 10),
-    ),
-  ];
+  final TeacherApiHelper _api = TeacherApiHelper();
 
-  Future<List<CourseFileModel>> fetchCourses(String moduleId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    return _courses.where((c) => c.moduleId == moduleId).toList();
+  Future<List<CourseFileModel>> fetchCourses(
+    String moduleId,
+  ) async {
+    final response = await _api.client.dio.get(
+      '/api/teacher/modules/$moduleId/courses',
+    );
+
+    final rows = _api.list(response.data);
+
+    return rows.map((row) {
+      final item = Map<String, dynamic>.from(row);
+
+      return CourseFileModel(
+        id: item['id_cours'].toString(),
+        moduleId: moduleId,
+        title: item['titre'].toString(),
+        fileName: item['fichier_pdf'].toString(),
+        group: item['groupe'].toString(),
+        publishedAt: DateTime.parse(
+          item['date_publication'].toString(),
+        ),
+      );
+    }).toList();
   }
 
   Future<void> publish({
-    required String moduleId,
+    required String assignmentId,
     required String title,
-    required String fileName,
-    required String group,
+    required String filePath,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    _courses.add(
-      CourseFileModel(
-        id: 'c${DateTime.now().millisecondsSinceEpoch}',
-        moduleId: moduleId,
-        title: title,
-        fileName: fileName,
-        group: group,
-        publishedAt: DateTime.now(),
+    final formData = FormData.fromMap({
+      'assignmentId': assignmentId,
+      'title': title,
+      'file': await MultipartFile.fromFile(
+        filePath,
+        filename: filePath.split(RegExp(r'[/\\]')).last,
       ),
+    });
+
+    await _api.client.dio.post(
+      '/api/teacher/courses',
+      data: formData,
     );
   }
 
   Future<void> delete(String courseId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    _courses.removeWhere((c) => c.id == courseId);
+    await _api.client.dio.delete(
+      '/api/teacher/courses/$courseId',
+    );
   }
 }

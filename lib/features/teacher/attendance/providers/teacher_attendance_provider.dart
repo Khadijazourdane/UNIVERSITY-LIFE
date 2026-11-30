@@ -37,7 +37,12 @@ class TeacherAttendanceProvider extends ChangeNotifier {
   }
 
   Future<void> selectSession(AttendanceSessionModel session) async {
-    await _loadSession(session);
+    try {
+      await _loadSession(session);
+      error = null;
+    } catch (_) {
+      error = 'Impossible de charger l\'appel de cette séance.';
+    }
     notifyListeners();
   }
 
@@ -46,12 +51,20 @@ class TeacherAttendanceProvider extends ChangeNotifier {
     final records = await _service.fetchRecords(session.id);
     _present.clear();
     // Par défaut, tout le monde est présent tant que l'appel n'est pas fait.
-    for (final s in students) {
+    for (final s in visibleStudents) {
       _present[s.id] = true;
     }
     for (final r in records) {
       _present[r.studentId] = r.isPresent;
     }
+  }
+
+  /// Étudiants du groupe de la séance sélectionnée uniquement
+  /// (le backend refuse les étudiants d'un autre groupe).
+  List<StudentModel> get visibleStudents {
+    final session = selectedSession;
+    if (session == null) return students;
+    return students.where((s) => s.group == session.group).toList();
   }
 
   bool isPresent(String studentId) => _present[studentId] ?? true;
@@ -67,7 +80,12 @@ class TeacherAttendanceProvider extends ChangeNotifier {
     isSaving = true;
     notifyListeners();
     try {
-      await _service.saveRecords(session.id, _present);
+      final visibleIds = visibleStudents.map((s) => s.id).toSet();
+      final records = {
+        for (final entry in _present.entries)
+          if (visibleIds.contains(entry.key)) entry.key: entry.value,
+      };
+      await _service.saveRecords(session.id, records);
       isSaving = false;
       notifyListeners();
       return true;

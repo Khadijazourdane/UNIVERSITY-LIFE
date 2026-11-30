@@ -1,21 +1,45 @@
 import '../models/grade_entry_model.dart';
+import '../../services/teacher_api_helper.dart';
 
-/// Données fictives en mémoire (à remplacer par `ApiClient`).
 class TeacherGradeService {
-  final Map<String, Map<String, double>> _gradesByModule = {
-    'm1': {'s1': 15.5, 's2': 12},
-  };
+  final TeacherApiHelper _api = TeacherApiHelper();
 
   Future<List<GradeEntryModel>> fetchGrades(String moduleId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final grades = _gradesByModule[moduleId] ?? {};
-    return grades.entries
-        .map((e) => GradeEntryModel(studentId: e.key, value: e.value))
-        .toList();
+    final response = await _api.client.dio.get(
+      '/api/teacher/modules/$moduleId/grades',
+    );
+
+    return _api.list(response.data).map((row) {
+      final item = Map<String, dynamic>.from(row);
+
+      return GradeEntryModel(
+        studentId: item['id_etudiant'].toString(),
+        value: double.parse(item['valeur'].toString()),
+        published: item['publiee'] == true,
+      );
+    }).toList();
   }
 
-  Future<void> saveGrades(String moduleId, Map<String, double> grades) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    _gradesByModule[moduleId] = Map<String, double>.from(grades);
+  /// Rend les notes du module visibles pour les étudiants.
+  Future<void> publishGrades(String moduleId) async {
+    await _api.client.dio.post(
+      '/api/teacher/modules/$moduleId/grades/publish',
+    );
+  }
+
+  Future<void> saveGrades(
+    String moduleId,
+    Map<String, double> grades,
+  ) async {
+    await _api.client.dio.post(
+      '/api/teacher/modules/$moduleId/grades',
+      data: {
+        'grades': grades.entries.map((entry) => {
+          'studentId': int.parse(entry.key),
+          'type': 'ds',
+          'value': entry.value,
+        }).toList(),
+      },
+    );
   }
 }

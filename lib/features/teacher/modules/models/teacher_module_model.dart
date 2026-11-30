@@ -5,6 +5,7 @@ class TeacherModule {
     required this.name,
     required this.code,
     required this.groups,
+    required this.assignmentIdsByGroup,
     this.gradeScale = 20,
   });
 
@@ -13,6 +14,8 @@ class TeacherModule {
   final String code;
   final List<String> groups;
 
-  /// Barème maximal des notes (0 ≤ note ≤ barème).
+  /// ID de l'affectation correspondant à chaque groupe.
+  final Map<String, String> assignmentIdsByGroup;
+
   final double gradeScale;
 }

@@ -47,6 +47,39 @@ class _GradesScreenState extends State<GradesScreen> {
     );
   }
 
+  Future<void> _publish() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Publier les notes ?'),
+        content: const Text(
+          'Les notes saisies seront enregistrées puis visibles par les étudiants.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Publier'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final provider = context.read<TeacherGradeProvider>();
+    final ok = await provider.publish(widget.module.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? 'Notes publiées.' : (provider.error ?? 'Corrigez les erreurs.'),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TeacherGradeProvider>();
@@ -88,11 +121,25 @@ class _GradesScreenState extends State<GradesScreen> {
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.only(top: 14),
-                                      child: Text(
-                                        s.fullName,
-                                        style: AppTextStyles.body.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            s.fullName,
+                                            style: AppTextStyles.body.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if (provider.isPublished(s.id))
+                                            Text(
+                                              'Publiée',
+                                              style:
+                                                  AppTextStyles.body.copyWith(
+                                                    fontSize: 12,
+                                                  ),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -125,12 +172,28 @@ class _GradesScreenState extends State<GradesScreen> {
                         padding: const EdgeInsets.all(
                           AppDimensions.phoneHorizontalMargin,
                         ),
-                        child: AppButton(
-                          label: 'Enregistrer les notes',
-                          isLoading: provider.isSaving,
-                          onPressed: (provider.hasErrors || provider.isSaving)
-                              ? null
-                              : _save,
+                        child: Column(
+                          children: [
+                            AppButton(
+                              label: 'Enregistrer les notes',
+                              isLoading: provider.isSaving,
+                              onPressed: (provider.hasErrors ||
+                                      provider.isSaving ||
+                                      provider.isPublishing)
+                                  ? null
+                                  : _save,
+                            ),
+                            const SizedBox(height: AppDimensions.space12),
+                            AppButton(
+                              label: 'Publier les notes',
+                              isLoading: provider.isPublishing,
+                              onPressed: (provider.hasErrors ||
+                                      provider.isSaving ||
+                                      provider.isPublishing)
+                                  ? null
+                                  : _publish,
+                            ),
+                          ],
                         ),
                       ),
                     ],

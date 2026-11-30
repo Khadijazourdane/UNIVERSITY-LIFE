@@ -1,41 +1,25 @@
-import '../models/student_model.dart';
 
-/// Données fictives en mémoire.
-/// À remplacer par des appels à `ApiClient` quand le contrat backend sera défini.
+import '../models/student_model.dart';
+import '../../services/teacher_api_helper.dart';
+
 class TeacherStudentService {
-  static const List<StudentModel> _students = [
-    StudentModel(
-      id: 's1',
-      fullName: 'Amina Benali',
-      email: 'amina.benali@univ.ma',
-      filiere: 'Informatique',
-      group: 'G1',
-    ),
-    StudentModel(
-      id: 's2',
-      fullName: 'Youssef El Idrissi',
-      email: 'youssef.elidrissi@univ.ma',
-      filiere: 'Informatique',
-      group: 'G1',
-    ),
-    StudentModel(
-      id: 's3',
-      fullName: 'Salma Ouahbi',
-      email: 'salma.ouahbi@univ.ma',
-      filiere: 'Informatique',
-      group: 'G2',
-    ),
-    StudentModel(
-      id: 's4',
-      fullName: 'Omar Tazi',
-      email: 'omar.tazi@univ.ma',
-      filiere: 'Informatique',
-      group: 'G2',
-    ),
-  ];
+  final TeacherApiHelper _api = TeacherApiHelper();
 
   Future<List<StudentModel>> fetchStudents(String moduleId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    return _students;
+    final response = await _api.client.dio.get(
+      '/api/teacher/modules/$moduleId/students',
+    );
+
+    return _api.list(response.data).map((row) {
+      final item = Map<String, dynamic>.from(row);
+
+      return StudentModel(
+        id: item['id_etudiant'].toString(),
+        fullName: '${item['prenom']} ${item['nom']}',
+        email: item['email'] as String,
+        filiere: item['filiere'] as String,
+        group: item['groupe'] as String,
+      );
+    }).toList();
   }
 }

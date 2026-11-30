@@ -9,6 +9,7 @@ class TeacherCourseProvider extends ChangeNotifier {
   final TeacherCourseService _service;
 
   List<CourseFileModel> courses = [];
+
   bool isLoading = false;
   String? error;
 
@@ -16,36 +17,35 @@ class TeacherCourseProvider extends ChangeNotifier {
     isLoading = true;
     error = null;
     notifyListeners();
+
     try {
       courses = await _service.fetchCourses(moduleId);
     } catch (_) {
       error = 'Impossible de charger les cours.';
     }
+
     isLoading = false;
     notifyListeners();
   }
 
-  /// Retourne `true` si la publication a réussi.
   Future<bool> publish({
     required String moduleId,
+    required String assignmentId,
     required String title,
-    required String fileName,
-    required String group,
+    required String filePath,
   }) async {
-    if (!fileName.toLowerCase().endsWith('.pdf')) {
-      error = 'Seuls les fichiers PDF sont acceptés.';
-      notifyListeners();
-      return false;
-    }
+    error = null;
+
     try {
       await _service.publish(
-        moduleId: moduleId,
+        assignmentId: assignmentId,
         title: title,
-        fileName: fileName,
-        group: group,
+        filePath: filePath,
       );
+
       await load(moduleId);
-      return true;
+
+      return error == null;
     } catch (_) {
       error = 'La publication a échoué. Réessayez.';
       notifyListeners();
@@ -53,8 +53,16 @@ class TeacherCourseProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> delete(String moduleId, String courseId) async {
-    await _service.delete(courseId);
-    await load(moduleId);
+  Future<void> delete(
+    String moduleId,
+    String courseId,
+  ) async {
+    try {
+      await _service.delete(courseId);
+      await load(moduleId);
+    } catch (_) {
+      error = 'Impossible de supprimer le cours.';
+      notifyListeners();
+    }
   }
 }
