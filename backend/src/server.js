@@ -10,6 +10,7 @@ import { createArgon2PasswordService } from './modules/auth/auth.password.js';
 import { createPostgresAuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createSessionStore } from './modules/auth/auth.session-store.js';
+import { createTeacherRepository } from './modules/teacher/teacher.repository.js';
 
 async function createListener(app, tls) {
   if (!tls) return createServer(app);
@@ -25,6 +26,10 @@ async function startServer() {
   const { http, corsOrigins, postgres } = loadConfig();
   const { ttlMs, webOrigins, trustProxyIp, tls } = loadAuthConfig();
   const pool = postgres ? createPool(postgres) : null;
+  //teacher repository
+  const teacherRepository = pool
+   ? createTeacherRepository(pool)
+   : undefined;
   let server;
 
   try {
@@ -33,7 +38,7 @@ async function startServer() {
       passwords: await createArgon2PasswordService(),
       sessions: createSessionStore({ ttlMs }),
     }) : undefined;
-    server = await createListener(createApp({ corsOrigins, webOrigins, authService, trustProxyIp }), tls);
+    server = await createListener(createApp({ corsOrigins, webOrigins, authService, teacherRepository, trustProxyIp }), tls);
     try {
       const listening = once(server, 'listening');
       server.listen(http.port, http.host);

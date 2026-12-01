@@ -99,13 +99,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             const SizedBox(height: AppDimensions.space16),
                             AppBanner(
                               eyebrow: 'Appel en cours',
-                              title: '${provider.students.length} étudiants',
+                              title: '${provider.visibleStudents.length} étudiants',
                               subtitle: session == null
                                   ? null
                                   : '${session.label} · ${dateFormat.format(session.date)}',
                             ),
                             const SizedBox(height: AppDimensions.space16),
-                            for (final s in provider.students) ...[
+                            for (final s in provider.visibleStudents) ...[
                               AppCard(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: AppDimensions.space16,

@@ -12,9 +12,11 @@ class TeacherGradeProvider extends ChangeNotifier {
 
   List<StudentModel> students = [];
   final Map<String, String> _inputs = {};
+  final Set<String> _published = {};
   double scale = 20;
   bool isLoading = false;
   bool isSaving = false;
+  bool isPublishing = false;
   String? error;
 
   Future<void> load(String moduleId, double gradeScale) async {
@@ -32,6 +34,11 @@ class TeacherGradeProvider extends ChangeNotifier {
             (g) => MapEntry(g.studentId, g.value.toString()),
           ),
         );
+      _published
+        ..clear()
+        ..addAll(
+          grades.where((g) => g.published).map((g) => g.studentId),
+        );
     } catch (_) {
       error = 'Impossible de charger les notes.';
     }
@@ -40,6 +47,12 @@ class TeacherGradeProvider extends ChangeNotifier {
   }
 
   String initialText(String studentId) => _inputs[studentId] ?? '';
+
+  bool isPublished(String studentId) => _published.contains(studentId);
+
+  /// Au moins une note saisie (condition pour publier).
+  bool get hasGrades =>
+      students.any((s) => _parse(_inputs[s.id] ?? '') != null);
 
   void setInput(String studentId, String text) {
     _inputs[studentId] = text;
@@ -60,6 +73,33 @@ class TeacherGradeProvider extends ChangeNotifier {
   }
 
   bool get hasErrors => students.any((s) => errorFor(s.id) != null);
+
+  /// Enregistre les notes saisies puis les publie aux étudiants.
+  Future<bool> publish(String moduleId) async {
+    if (hasErrors) return false;
+    if (!hasGrades) {
+      error = 'Saisissez au moins une note avant de publier.';
+      notifyListeners();
+      return false;
+    }
+    if (!await save(moduleId)) return false;
+    isPublishing = true;
+    notifyListeners();
+    try {
+      await _gradeService.publishGrades(moduleId);
+      for (final s in students) {
+        if (_parse(_inputs[s.id] ?? '') != null) _published.add(s.id);
+      }
+      isPublishing = false;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      error = 'La publication a échoué.';
+      isPublishing = false;
+      notifyListeners();
+      return false;
+    }
+  }
 
   Future<bool> save(String moduleId) async {
     if (hasErrors) return false;
