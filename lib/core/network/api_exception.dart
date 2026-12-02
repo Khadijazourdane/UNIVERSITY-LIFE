@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 enum ApiFailureKind { network, timeout, http, cancelled, unknown }
@@ -17,16 +19,29 @@ class ApiException implements Exception {
       _ => ApiFailureKind.unknown,
     };
 
-    final data = exception.response?.data;
-    final error = data is Map<String, dynamic> ? data['error'] : null;
-    final code = error is Map<String, dynamic> ? error['code'] : null;
+    final data = _errorData(exception.response?.data);
+    final error = data?['error'];
+    final code = error is Map ? error['code'] : data?['code'];
+    final statusCode = exception.response?.statusCode;
     return ApiException(
-      kind: kind,
-      statusCode: exception.response?.statusCode,
-      code: code is String && RegExp(r'^[A-Z_]{1,64}$').hasMatch(code)
+      kind: statusCode != null && statusCode >= 300
+          ? ApiFailureKind.http
+          : kind,
+      statusCode: statusCode,
+      code: code is String && RegExp(r'^[A-Z][A-Z0-9_]{0,63}$').hasMatch(code)
           ? code
           : null,
     );
+  }
+
+  static Map? _errorData(Object? data) {
+    try {
+      if (data is List<int>) data = utf8.decode(data);
+      if (data is String) data = jsonDecode(data);
+    } on FormatException {
+      return null;
+    }
+    return data is Map ? data : null;
   }
 
   final ApiFailureKind kind;

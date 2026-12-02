@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:university_life/core/navigation/app_router.dart';
 import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/auth_platform.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
 import 'package:university_life/core/theme/app_theme.dart';
 import 'package:university_life/features/auth/providers/auth_provider.dart';
@@ -28,6 +29,7 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
   late final AuthProvider _authProvider;
   late final GoRouter _router;
   ApiClient? _apiClient;
+  SessionHttpClient? _sessionClient;
 
   @override
   void initState() {
@@ -42,13 +44,19 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
   AuthService? _createAuthService() {
     try {
       final client = ApiClient.fromConfig();
-      _apiClient = client;
       configureAuthClient(client.dio);
       final apiUri = Uri.parse(client.dio.options.baseUrl);
-      return HttpAuthService(
-        client,
-        tokenStore: kIsWeb ? null : SecureSessionTokenStore(apiUri),
+      final tokenStore = kIsWeb ? null : SecureSessionTokenStore(apiUri);
+      final service = HttpAuthService(client, tokenStore: tokenStore);
+      _sessionClient = SessionHttpClient(
+        client: client,
+        tokenStore: tokenStore,
+        currentSession: () => _authProvider.state.session,
+        onSessionInvalidated: (session) =>
+            _authProvider.invalidateSession(session),
       );
+      _apiClient = client;
+      return service;
     } on StateError {
       return null;
     } on ArgumentError {
@@ -71,6 +79,8 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
+        if (_sessionClient case final client?)
+          Provider<SessionHttpClient>.value(value: client),
         ...buildTeacherProviders(),
       ],
       child: MaterialApp.router(

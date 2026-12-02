@@ -97,6 +97,38 @@ Future<void> _submitLogin(WidgetTester tester) async {
 }
 
 void main() {
+  test(
+    'a business 401 waits for an in-flight logout before clearing the session',
+    () async {
+      final store = _MemoryStore();
+      final logoutStarted = Completer<void>();
+      final logoutResponse = Completer<ResponseBody>();
+      final service = _service(store, (request) {
+        if (request.uri.path.endsWith('/login')) {
+          return _session('professeur', login: true);
+        }
+        expect(request.uri.path, endsWith('/logout'));
+        logoutStarted.complete();
+        return logoutResponse.future;
+      });
+      final provider = AuthProvider(service: service);
+      addTearDown(provider.dispose);
+
+      await provider.signIn(universityEmail: _email, password: _password);
+      final session = provider.state.session!;
+      final logout = provider.signOut();
+      await logoutStarted.future;
+      await provider.invalidateSession(session);
+      expect(store.token, _token);
+
+      logoutResponse.complete(_error(503, 'AUTH_UNAVAILABLE'));
+      await logout;
+      expect(provider.state.isAuthenticated, isFalse);
+      expect(provider.canCloseLocally, isFalse);
+      expect(store.token, isNull);
+    },
+  );
+
   test('isolates native secure storage per origin', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final first = SecureSessionTokenStore(
@@ -374,7 +406,7 @@ void main() {
     await tester.enterText(fields.at(0), _password);
     await tester.enterText(fields.at(1), 'nouveau-test');
     await tester.enterText(fields.at(2), 'nouveau-test');
-      final button = find.widgetWithText(FilledButton, 'Changer le mot de passe');
+    final button = find.widgetWithText(FilledButton, 'Changer le mot de passe');
     await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pumpAndSettle();
