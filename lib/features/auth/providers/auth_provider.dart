@@ -36,7 +36,14 @@ class AuthState {
       status == AuthStatus.authenticated && session != null;
 }
 
-enum _Operation { restore, signIn, changePassword, signOut, localSignOut }
+enum _Operation {
+  restore,
+  signIn,
+  changePassword,
+  signOut,
+  localSignOut,
+  invalidate,
+}
 
 class AuthProvider extends ChangeNotifier {
   AuthProvider({
@@ -51,6 +58,7 @@ class AuthProvider extends ChangeNotifier {
   bool _busy = false;
   bool _canRetryRestore = false;
   bool _canCloseLocally = false;
+  Object? _pendingInvalidation;
   String? _message;
 
   AuthState get state => _state;
@@ -145,6 +153,21 @@ class AuthProvider extends ChangeNotifier {
     });
   }
 
+  /// Ignores late 401 responses from a credential that has been replaced.
+  Future<void> invalidateSession(Object session) async {
+    if (_disposed || !identical(_state.session, session)) return;
+    if (_busy) {
+      _pendingInvalidation = session;
+      return;
+    }
+    await _run(_Operation.invalidate, (service) async {
+      await _finishSignOut(
+        service,
+        'Votre session a expiré. Reconnectez-vous.',
+      );
+    });
+  }
+
   Future<void> _finishSignOut(AuthService service, String message) async {
     _message = message;
     updateState(const AuthState.unauthenticated());
@@ -206,6 +229,9 @@ class AuthProvider extends ChangeNotifier {
       }
     } finally {
       _busy = false;
+      final pending = _pendingInvalidation;
+      _pendingInvalidation = null;
+      if (pending != null) await invalidateSession(pending);
       if (!_disposed) notifyListeners();
     }
   }

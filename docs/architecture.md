@@ -61,6 +61,7 @@ Les fichiers DejaVu Sans et leur licence se trouvent dans
 | `lib/features/auth/services/auth_service.dart` | Interface consommée par le provider. |
 | `lib/features/auth/services/http_auth_service.dart` | Appels aux quatre routes Auth via le Dio commun. Les requêtes JSON Auth sont configurées localement et le comportement par défaut d’`ApiClient` reste en texte brut. |
 | `lib/core/network/auth_platform*.dart` | Adaptateur natif et certificat de développement en debug. Adaptateur Web avec envoi des cookies. |
+| `lib/core/network/session_http_client.dart` | Client métier fourni par l’application. JSON, multipart et PDF sur l’origine HTTPS de la session. |
 | `lib/core/storage/session_token_store.dart` | Stockage sécurisé du Bearer natif avec une clé par origine API. |
 | `lib/features/auth/models/auth_session.dart` | Rôle confirmé et date d’expiration. Les identifiants de session restent dans la couche transport. |
 | `lib/features/auth/providers/auth_provider.dart` | Restauration, sérialisation des opérations, invalidation et messages à afficher. |
@@ -78,6 +79,34 @@ pour permettre de réessayer. À l’échéance locale, le routeur ferme l’acc
 espaces privés. Une révocation distante est détectée à la prochaine opération
 Auth protégée ou restauration. Les sessions du backend restent en mémoire et
 disparaissent au redémarrage d’Express.
+
+### Transport des requêtes métier
+
+`UniversityLifeApp` fournit une instance de `SessionHttpClient` via Provider
+lorsque `API_BASE_URL` est configurée en HTTPS. Le client utilise le même Dio
+et le même stockage de jeton que le service Auth. Les services métier lui
+passent des chemins relatifs à l’origine de l’API. Sur Android, il transmet le
+Bearer de la session active. Sur le Web, Fetch envoie le cookie HttpOnly avec
+`credentials: include`. Les deux transports refusent les redirections. Le
+marqueur Web de fermeture locale reste un indicateur sans jeton.
+
+Une réponse 401 reçue pour la session active déclenche une seule invalidation
+locale dans `AuthProvider`, sans réessai de la requête ni appel de restauration.
+Une réponse d’une ancienne session ne ferme pas la session suivante. Les 403,
+les erreurs réseau et les délais dépassés sont transmis au service appelant
+sans déconnexion. Les détails de requête, les jetons et le corps brut des
+erreurs restent internes au transport.
+
+Express monte les cookies et la protection des écritures devant les routeurs
+professeur et admin. Les écritures Web exigent une origine indiquée dans
+`AUTH_WEB_ORIGINS` et `X-Session-Transport: cookie`. Les routes protégées
+continuent d’utiliser `authenticate` et `authorize`. Les origines Web de
+l’application reçoivent aussi les en-têtes CORS avec credentials sur les
+routes étudiant existantes. Le caractère public et les données de démonstration
+de ces routes demandent un raccordement métier séparé.
+
+Les signatures, les exemples compilables, le guide de raccordement et les
+résultats de validation figurent dans le [rapport du Lot 1](lot-1-session-http.md).
 
 Le bouton de déconnexion Admin existant passe par le provider commun. Une erreur
 de révocation affiche une action de fermeture locale distincte avec un message

@@ -1,30 +1,30 @@
 import multer from 'multer';
 
 const bodyErrors = new Map([
-  ['entity.parse.failed', { status: 400, message: 'Invalid JSON body' }],
-  ['request.aborted', { status: 400, message: 'Request interrupted' }],
-  ['request.size.invalid', { status: 400, message: 'Invalid request size' }],
-  ['entity.too.large', { status: 413, message: 'JSON body too large' }],
-  ['charset.unsupported', { status: 415, message: 'Unsupported charset' }],
-  ['encoding.unsupported', { status: 415, message: 'Unsupported encoding' }],
+  ['entity.parse.failed', { status: 400, message: 'Corps JSON invalide' }],
+  ['request.aborted', { status: 400, message: 'Requête interrompue' }],
+  ['request.size.invalid', { status: 400, message: 'Taille du corps invalide' }],
+  ['entity.too.large', { status: 413, message: 'Corps JSON trop volumineux' }],
+  ['charset.unsupported', { status: 415, message: 'Jeu de caractères non pris en charge' }],
+  ['encoding.unsupported', { status: 415, message: 'Encodage du corps non pris en charge' }],
 ]);
 
 const authErrors = new Map([
-  ['INVALID_REQUEST', [400, 'Invalid request.']],
-  ['INVALID_SESSION_TRANSPORT', [400, 'Invalid session transport.']],
-  ['INVALID_CREDENTIALS', [401, 'Incorrect email or password.']],
-  ['SESSION_INVALID', [401, 'Missing or invalid session.']],
-  ['HTTPS_REQUIRED', [403, 'HTTPS connection required.']],
-  ['ORIGIN_FORBIDDEN', [403, 'Unauthorized web request.']],
-  ['ROLE_FORBIDDEN', [403, 'Your role cannot perform this operation.']],
-  ['PASSWORD_UPDATE_CONFLICT', [409, 'Password has already been changed.']],
-  ['PAYLOAD_TOO_LARGE', [413, 'Request body too large.']],
-  ['UNSUPPORTED_MEDIA_TYPE', [415, 'Unsupported request body.']],
-  ['CURRENT_PASSWORD_INVALID', [422, 'Incorrect current password.']],
-  ['PASSWORD_POLICY', [422, 'Password must contain between 8 and 256 Unicode characters.']],
-  ['RATE_LIMITED', [429, 'Too many attempts. Try again later.']],
-  ['INTERNAL_ERROR', [500, 'Internal server error.']],
-  ['AUTH_UNAVAILABLE', [503, 'Authentication service temporarily unavailable.']],
+  ['INVALID_REQUEST', [400, 'Requête invalide.']],
+  ['INVALID_SESSION_TRANSPORT', [400, 'Transport de session invalide ou ambigu.']],
+  ['INVALID_CREDENTIALS', [401, 'Adresse ou mot de passe incorrect.']],
+  ['SESSION_INVALID', [401, 'Session absente ou invalide.']],
+  ['HTTPS_REQUIRED', [403, 'Une connexion HTTPS est requise.']],
+  ['ORIGIN_FORBIDDEN', [403, 'Requête Web non autorisée.']],
+  ['ROLE_FORBIDDEN', [403, 'Ce rôle ne permet pas cette opération.']],
+  ['PASSWORD_UPDATE_CONFLICT', [409, 'Le mot de passe a déjà été modifié.']],
+  ['PAYLOAD_TOO_LARGE', [413, 'Corps de requête trop volumineux.']],
+  ['UNSUPPORTED_MEDIA_TYPE', [415, 'Le corps doit être un JSON pris en charge.']],
+  ['CURRENT_PASSWORD_INVALID', [422, 'Mot de passe actuel incorrect.']],
+  ['PASSWORD_POLICY', [422, 'Le nouveau mot de passe doit être différent et contenir entre 8 et 256 caractères Unicode.']],
+  ['RATE_LIMITED', [429, 'Trop de tentatives. Réessayez plus tard.']],
+  ['INTERNAL_ERROR', [500, 'Erreur interne du serveur.']],
+  ['AUTH_UNAVAILABLE', [503, 'Service d’authentification temporairement indisponible.']],
 ]);
 
 // Erreurs métier de l'espace professeur : code -> [statut HTTP, message].
@@ -42,7 +42,7 @@ const teacherErrors = new Map([
   ['PROFESSOR_NOT_FOUND', [404, 'Profil professeur introuvable.']],
   ['ASSIGNMENT_NOT_FOUND', [404, 'Affectation introuvable.']],
   ['COURSE_NOT_FOUND', [404, 'Cours introuvable.']],
-    ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note enregistrée à publier pour ce module.']],
+  ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note enregistrée à publier pour ce module.']],
 ]);
 
 // Erreurs métier de l'espace administrateur : code -> [statut HTTP, message].
@@ -62,14 +62,14 @@ const adminErrors = new Map([
 
 export class AuthError extends Error {
   constructor(code) {
-    super(authErrors.get(code)?.[1] ?? 'Authentication error');
+    super(authErrors.get(code)?.[1] ?? authErrors.get('INTERNAL_ERROR')[1]);
     this.code = code;
   }
 }
 
 export function authErrorHandler(error, _request, response, next) {
   if (response.headersSent) {
-    return next(error);
+    return next(new Error('La réponse HTTP a été interrompue.'));
   }
 
   let code = 'INTERNAL_ERROR';
@@ -86,7 +86,7 @@ export function authErrorHandler(error, _request, response, next) {
         415: 'UNSUPPORTED_MEDIA_TYPE',
       }[bodyError.status];
     } else {
-      console.error('Authentication error:', error);
+      console.error('Erreur interne du module Auth.');
     }
   }
 
@@ -99,7 +99,7 @@ export function authErrorHandler(error, _request, response, next) {
 
 export function errorHandler(error, _request, response, next) {
   if (response.headersSent) {
-    return next(error);
+    return next(new Error('La réponse HTTP a été interrompue.'));
   }
 
   // Erreurs de session / rôle (401, 403...) levées par authenticate/authorize
@@ -147,9 +147,9 @@ export function errorHandler(error, _request, response, next) {
     });
   }
 
-  console.error('HTTP error:', error);
+  console.error('Erreur HTTP interne.');
 
   return response.status(500).json({
-    error: 'Internal server error.',
+    error: 'Erreur interne du serveur',
   });
 }
