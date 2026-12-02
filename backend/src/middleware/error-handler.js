@@ -45,6 +45,21 @@ const teacherErrors = new Map([
     ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note enregistrée à publier pour ce module.']],
 ]);
 
+// Erreurs métier de l'espace administrateur : code -> [statut HTTP, message].
+const adminErrors = new Map([
+  ['INVALID_ID', [400, 'Identifiant invalide.']],
+  ['INVALID_FILIERE', [400, 'Filière invalide : nom obligatoire (100 caractères maximum).']],
+  ['INVALID_SEMESTRE', [400, 'Semestre invalide : nom et dates AAAA-MM-JJ, la fin doit suivre le début.']],
+  ['INVALID_MODULE', [400, 'Module invalide : nom, code, filière et semestre obligatoires.']],
+  ['INVALID_GROUPE', [400, 'Groupe invalide : nom et filière obligatoires.']],
+  ['INVALID_ASSIGNMENT', [400, 'Affectation invalide : professeur, module et groupe obligatoires.']],
+  ['INVALID_VALUE', [400, 'Valeur refusée par la base de données.']],
+  ['REFERENCE_NOT_FOUND', [400, 'Un élément lié (filière, semestre, module, groupe ou professeur) n\u2019existe pas.']],
+  ['NOT_FOUND', [404, 'Élément introuvable.']],
+  ['DUPLICATE', [409, 'Cet élément existe déjà.']],
+  ['IN_USE', [409, 'Suppression impossible : cet élément est encore utilisé.']],
+]);
+
 export class AuthError extends Error {
   constructor(code) {
     super(authErrors.get(code)?.[1] ?? 'Authentication error');
@@ -121,8 +136,9 @@ export function errorHandler(error, _request, response, next) {
     });
   }
 
-  // Erreurs métier professeur (validation, droits, ressource absente)
-  const teacherError = teacherErrors.get(error?.message);
+  // Erreurs métier professeur et administrateur (validation, droits, ressource absente)
+  const teacherError = teacherErrors.get(error?.message)
+    ?? adminErrors.get(error?.message);
 
   if (teacherError) {
     return response.status(teacherError[0]).json({

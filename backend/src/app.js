@@ -10,12 +10,14 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { studentRouter } from './modules/student/student.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 import { createTeacherRouter } from './modules/teacher/teacher.routes.js';
+import { createAdminRouter } from './modules/admin/admin.routes.js';
 
 export function createApp({
   corsOrigins = [],
   webOrigins = [],
   authService,
   teacherRepository,
+  adminRepository,
   trustProxyIp,
 } = {}) {
   const app = express();
@@ -53,6 +55,14 @@ export function createApp({
     createTeacherRouter({
       authService,
       repository: teacherRepository,
+    }),
+  );
+
+  app.use(
+    '/api/admin',
+    createAdminRouter({
+      authService,
+      repository: adminRepository,
     }),
   );
 

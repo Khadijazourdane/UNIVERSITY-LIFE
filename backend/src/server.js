@@ -11,6 +11,7 @@ import { createPostgresAuthRepository } from './modules/auth/auth.repository.js'
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createSessionStore } from './modules/auth/auth.session-store.js';
 import { createTeacherRepository } from './modules/teacher/teacher.repository.js';
+import { createAdminRepository } from './modules/admin/admin.repository.js';
 
 async function createListener(app, tls) {
   if (!tls) return createServer(app);
@@ -30,6 +31,10 @@ async function startServer() {
   const teacherRepository = pool
    ? createTeacherRepository(pool)
    : undefined;
+  //admin repository
+  const adminRepository = pool
+   ? createAdminRepository(pool)
+   : undefined;
   let server;
 
   try {
@@ -38,7 +43,7 @@ async function startServer() {
       passwords: await createArgon2PasswordService(),
       sessions: createSessionStore({ ttlMs }),
     }) : undefined;
-    server = await createListener(createApp({ corsOrigins, webOrigins, authService, teacherRepository, trustProxyIp }), tls);
+    server = await createListener(createApp({ corsOrigins, webOrigins, authService, teacherRepository, adminRepository, trustProxyIp }), tls);
     try {
       const listening = once(server, 'listening');
       server.listen(http.port, http.host);

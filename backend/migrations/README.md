@@ -1,3 +1,7 @@
 # Migrations PostgreSQL
 
-Ce répertoire accueillera les scripts SQL versionnés après validation du schéma de référence avec Ghizlane. L’équipe doit convenir de l’ordre d’application, de la cible de test et de la procédure de suivi avant d’y déposer les premières migrations.
+- `001_schema.sql` : création des tables, relations et contraintes (proposition à
+  valider avec l'équipe, voir `docs/base-de-donnees.md`).
+
+Ordre d'application : les fichiers numérotés, du plus petit au plus grand, sur une
+base vide. Données de test : `npm run db:seed`.
