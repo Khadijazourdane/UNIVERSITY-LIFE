@@ -1,4 +1,4 @@
-import { isBrowserRequest, readSessionCredential } from '../modules/auth/auth.transport.js';
+import { isBrowserRequest, readSessionCredential, SESSION_COOKIE } from '../modules/auth/auth.transport.js';
 import { AuthError } from './error-handler.js';
 
 export function protectSessionWrites(webOrigins) {
@@ -26,5 +26,18 @@ export function protectSessionWrites(webOrigins) {
     }
     request.sessionTransport = transport;
     next();
+  };
+}
+
+export function protectBusinessWrites(webOrigins) {
+  const protectWrite = protectSessionWrites(webOrigins);
+  return (request, response, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return next();
+    // Existing native callers sent only their Bearer on business writes.
+    if (!isBrowserRequest(request) && request.get('X-Session-Transport') === undefined
+        && request.cookies?.[SESSION_COOKIE] === undefined) {
+      return next();
+    }
+    return protectWrite(request, response, next);
   };
 }
