@@ -1,16 +1,21 @@
 ## Installation
 
-Depuis `backend/`, avec une base PostgreSQL vide et les variables `PG*` dans `.env` :
+Depuis `backend/`, avec une base PostgreSQL vide (locale ou Neon) :
 
-```powershell
-psql -U <role> -d <base> -f migrations/001_schema.sql
-npm run db:seed
-npm start
-```
-
-`db:seed` crée les comptes de test (mot de passe `Test@2026!`) :
-`admin@`, `prof1@`, `prof2@`, `etu1@`, `etu2@`, `etu3@` + `edu.uiz.ac.ma`.
-Le script ne fait rien si `admin@edu.uiz.ac.ma` existe déjà.
+1. Copier `.env.example` en `.env` et renseigner `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`.
+   Pour Neon, mettre aussi `PGSSLMODE=require`. Ne jamais publier `.env`.
+2. Appliquer les migrations dans l'ordre (`001` à `007`) :
+   `psql -U <role> -d <base> -f migrations/001_schema.sql` puis les suivantes.
+   Neon : `psql "<chaîne de connexion>" -f migrations/001_schema.sql`.
+3. Créer le rôle `university_life_app` (LOGIN, sans superutilisateur), puis appliquer
+   `005_role_applicatif.sql`. Le backend doit utiliser ce rôle et non le propriétaire.
+4. Vérifier la connexion : `npm run db:check`.
+5. Charger les données de test avec un mot de passe choisi (12 caractères minimum,
+   jamais écrit dans le dépôt) :
+    - données de démonstration ADIA, IL, SISE (S5) : `SEED_PASSWORD="..." node --env-file-if-exists=.env scripts/seed-demo-s5.js`
+    - comptes de test (admin, profs, étudiants) : `SEED_PASSWORD="..." npm run db:seed`
+      Les scripts ne s'appliquent pas à une base de production.
+6. Lancer le serveur : `npm start`.
 
 ## Dictionnaire des tables
 

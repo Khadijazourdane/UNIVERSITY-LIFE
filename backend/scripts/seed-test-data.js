@@ -1,12 +1,19 @@
 // Données de test : un compte par rôle + un petit référentiel académique.
-// Utilisation (après migrations/001_schema.sql) : npm run db:seed
+// Utilisation (après les migrations 001 à 007) :
+//   PowerShell : $env:SEED_PASSWORD="<mot de passe, 12 caractères minimum>"; npm run db:seed
+// Le mot de passe n'est jamais écrit dans le dépôt. À ne jamais lancer sur une base de production.
 // Les mots de passe sont hachés avec le même service Argon2id que l'authentification.
 import { loadPostgresConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
 import { createArgon2PasswordService } from '../src/modules/auth/auth.password.js';
 
-const PASSWORD = 'Test@2026!';
+const PASSWORD = process.env.SEED_PASSWORD ?? '';
 const DOMAIN = 'edu.uiz.ac.ma';
+
+if (PASSWORD.length < 12) {
+  console.error('Définissez SEED_PASSWORD (12 caractères minimum) dans votre terminal.');
+  process.exit(1);
+}
 
 const config = loadPostgresConfig();
 if (!config) {
@@ -118,7 +125,7 @@ try {
 
     await client.query('COMMIT');
     console.log('Données de test créées.');
-    console.log(`Mot de passe de tous les comptes : ${PASSWORD}`);
+    console.log('Mot de passe de tous les comptes : celui de SEED_PASSWORD.');
     console.log(`admin@${DOMAIN} | prof1@${DOMAIN} | prof2@${DOMAIN}`);
     console.log(`etu1@${DOMAIN} | etu2@${DOMAIN} | etu3@${DOMAIN}`);
   }
