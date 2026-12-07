@@ -2,9 +2,7 @@ export const TEST_DATABASE = 'university_life_auth_test';
 export const TEST_ROLE = 'university_life_auth_test_app';
 export const AUTH_ROLES = ['etudiant', 'professeur', 'admin'];
 
-export function isLocalPostgres(config) {
-  return ['localhost', '127.0.0.1', '::1'].includes(config?.host);
-}
+export { isLocalPostgres } from '../src/config/env.js';
 
 export function fixtureAccounts(env, { temporary = false } = {}) {
   return AUTH_ROLES.map((role, index) => {

@@ -1,22 +1,27 @@
 // Données de test : un compte par rôle + un petit référentiel académique.
-// Utilisation (après migrations/001_schema.sql) : npm run db:seed
+// Utilisation après 001_schema.sql : renseigner SEED_PASSWORD localement, puis npm run db:seed.
 // Les mots de passe sont hachés avec le même service Argon2id que l'authentification.
-import { loadPostgresConfig } from '../src/config/env.js';
+import { isLocalPostgres, loadPostgresConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
 import { createArgon2PasswordService } from '../src/modules/auth/auth.password.js';
 
-const PASSWORD = 'Test@2026!';
 const DOMAIN = 'edu.uiz.ac.ma';
 
 const config = loadPostgresConfig();
-if (!config) {
-  console.error('Renseignez PGDATABASE, PGUSER et PGPASSWORD dans backend/.env.');
+if (!isLocalPostgres(config)) {
+  console.error('Le seed de test exige une configuration PostgreSQL locale.');
+  process.exit(1);
+}
+
+const password = process.env.SEED_PASSWORD ?? '';
+if (password.length < 12) {
+  console.error('Renseignez SEED_PASSWORD localement avec au moins 12 caractères.');
   process.exit(1);
 }
 
 const pool = createPool(config);
 const passwords = await createArgon2PasswordService();
-const hash = await passwords.hash(PASSWORD);
+const hash = await passwords.hash(password);
 
 async function insertUser(client, nom, prenom, login, role) {
   const result = await client.query(

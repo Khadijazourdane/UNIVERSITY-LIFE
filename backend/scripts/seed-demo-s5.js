@@ -4,7 +4,7 @@
 // Le mot de passe n'est jamais écrit dans le dépôt. Les comptes créés sont marqués
 // changement_mdp_requis = TRUE (mot de passe temporaire, migration 002).
 // À ne jamais lancer sur une base de production.
-import { loadPostgresConfig } from '../src/config/env.js';
+import { isLocalPostgres, loadPostgresConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
 import { createArgon2PasswordService } from '../src/modules/auth/auth.password.js';
 
@@ -17,8 +17,8 @@ if (PASSWORD.length < 12) {
 }
 
 const config = loadPostgresConfig();
-if (!config) {
-  console.error('Renseignez PGDATABASE, PGUSER et PGPASSWORD dans backend/.env.');
+if (!isLocalPostgres(config)) {
+  console.error('Le seed S5 exige une configuration PostgreSQL locale.');
   process.exit(1);
 }
 
