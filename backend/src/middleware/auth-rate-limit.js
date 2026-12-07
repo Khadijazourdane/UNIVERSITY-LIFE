@@ -8,6 +8,9 @@ export function createAuthRateLimits({
   loginIpLimit = 40,
   loginIdentityLimit = 8,
   passwordChangeLimit = 8,
+  recoveryIpLimit = 20,
+  recoveryIdentityLimit = 3,
+  recoveryResetIpLimit = 10,
 } = {}) {
   const common = {
     windowMs,
@@ -29,5 +32,13 @@ export function createAuthRateLimits({
       limit: passwordChangeLimit,
       keyGenerator: (request) => String(request.auth.user.id_utilisateur),
     }),
+    recoveryByIp: rateLimit({ ...common, limit: recoveryIpLimit }),
+    recoveryByIdentity: rateLimit({
+      ...common,
+      limit: recoveryIdentityLimit,
+      skip: (request) => typeof request.body?.email !== 'string',
+      keyGenerator: (request) => fingerprint(request.body.email.trim().toLowerCase()),
+    }),
+    recoveryResetByIp: rateLimit({ ...common, limit: recoveryResetIpLimit }),
   };
 }

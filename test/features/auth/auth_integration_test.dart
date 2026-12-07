@@ -13,6 +13,7 @@ import 'package:university_life/app.dart';
 import 'package:university_life/core/navigation/app_routes.dart';
 import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/api_exception.dart';
+import 'package:university_life/core/notifications/push_installation_store.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
 import 'package:university_life/features/admin/dashboard/screens/admin_dashboard_screen.dart';
 import 'package:university_life/features/auth/models/auth_session.dart';
@@ -76,14 +77,19 @@ ResponseBody _json(int status, Map<String, Object?> body) =>
       },
     );
 
-ResponseBody _session(String role, {bool login = false, DateTime? expiresAt}) =>
-    _json(200, {
-      'user': {'role': role},
-      'expiresAt':
-          (expiresAt ?? DateTime.now().toUtc().add(const Duration(hours: 1)))
-              .toIso8601String(),
-      if (login) 'accessToken': _token,
-    });
+ResponseBody _session(
+  String role, {
+  bool login = false,
+  DateTime? expiresAt,
+  bool passwordChangeRequired = false,
+}) => _json(200, {
+  'user': {'role': role},
+  'expiresAt':
+      (expiresAt ?? DateTime.now().toUtc().add(const Duration(hours: 1)))
+          .toIso8601String(),
+  if (login) 'accessToken': _token,
+  if (passwordChangeRequired) 'passwordChangeRequired': true,
+});
 
 ResponseBody _error(int status, String code) => _json(status, {
   'error': {
@@ -108,6 +114,181 @@ Future<void> _submitLogin(WidgetTester tester) async {
 }
 
 void main() {
+  test(
+    'fresh sign-in and logout persist the push installation revision',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final origin = Uri.parse('https://auth.example.test');
+      final push = PushInstallationStore('project-fixture', origin);
+      final installation = await push.getOrCreate();
+      const before = '"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"';
+      const afterLogin = '"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"';
+      const afterLogout = '"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"';
+      await push.saveRevision(installation.id, before);
+      final client = ApiClient(baseUri: origin);
+      addTearDown(client.dio.close);
+      client.dio.httpClientAdapter = _Adapter((request) {
+        if (request.uri.path.endsWith('/login')) {
+          expect(request.data, {
+            'email': _email,
+            'password': _password,
+            'pushInstallation': {
+              'installationId': installation.id,
+              'revision': before,
+            },
+          });
+          return _json(200, {
+            'user': {'role': 'etudiant'},
+            'expiresAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(hours: 1))
+                .toIso8601String(),
+            'accessToken': _token,
+            'pushInstallationRevision': afterLogin,
+          });
+        }
+        expect(request.uri.path, '/api/auth/logout');
+        expect(request.headers['Authorization'], 'Bearer $_token');
+        expect(request.data, {'installationId': installation.id});
+        return ResponseBody.fromString(
+          '',
+          204,
+          headers: {
+            'etag': [afterLogout],
+          },
+        );
+      });
+      final service = HttpAuthService(
+        client,
+        tokenStore: _MemoryStore(),
+        pushStore: push,
+      );
+      await service.signIn(universityEmail: _email, password: _password);
+      expect((await push.read())?.revision, afterLogin);
+      await service.signOut();
+      expect((await push.read())?.revision, afterLogout);
+    },
+  );
+
+  for (final role in ['etudiant', 'professeur', 'admin']) {
+    testWidgets('requires a password change for a temporary $role session', (
+      tester,
+    ) async {
+      final service = _service(_MemoryStore(), (request) {
+        expect(request.uri.path, endsWith('/login'));
+        return _session(role, login: true, passwordChangeRequired: true);
+      });
+      await tester.pumpWidget(UniversityLifeApp(authService: service));
+      await tester.pumpAndSettle();
+      await _submitLogin(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Se déconnecter'), findsOneWidget);
+      expect(find.byTooltip('Retour à l’écran précédent'), findsNothing);
+      final router = GoRouter.of(tester.element(find.text('Se déconnecter')));
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.changePasswordPath,
+      );
+      router.go(AppRoutes.teacherPath);
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        AppRoutes.changePasswordPath,
+      );
+      expect(find.byType(TeacherShell), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is PopScope && !widget.canPop,
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('restores the required route and signs out on password change', (
+    tester,
+  ) async {
+    final store = _MemoryStore(_token);
+    final service = _service(store, (request) {
+      if (request.uri.path.endsWith('/me')) {
+        return _session('etudiant', passwordChangeRequired: true);
+      }
+      expect(request.uri.path, endsWith('/change-password'));
+      return ResponseBody.fromString('', 204);
+    });
+    await tester.pumpWidget(UniversityLifeApp(authService: service));
+    await tester.pumpAndSettle();
+    expect(find.text('Se déconnecter'), findsOneWidget);
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), _password);
+    await tester.enterText(fields.at(1), 'nouveau-test');
+    await tester.enterText(fields.at(2), 'nouveau-test');
+    final submit = find.widgetWithText(FilledButton, 'Changer le mot de passe');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(store.token, isNull);
+  });
+
+  testWidgets(
+    'recovery requests are neutral and reset removes the link token',
+    (tester) async {
+      final store = _MemoryStore();
+      final service = _service(store, (request) {
+        expect(request.headers['X-Session-Transport'], 'bearer');
+        expect(request.headers['Authorization'], isNull);
+        if (request.uri.path.endsWith('/request')) {
+          expect(request.data, {'email': _email});
+          return _json(202, {'message': 'Demande acceptée'});
+        }
+        expect(request.uri.path, '/api/auth/password-recovery/reset');
+        expect(request.data, {'token': _token, 'newPassword': 'nouveau-test'});
+        return ResponseBody.fromString('', 204);
+      });
+      await tester.pumpWidget(UniversityLifeApp(authService: service));
+      await tester.pumpAndSettle();
+      final router = GoRouter.of(tester.element(find.byType(LoginScreen)));
+      router.go(AppRoutes.forgotPasswordPath);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), _email);
+      final sendLink = find.text('Envoyer le lien');
+      await tester.ensureVisible(sendLink);
+      await tester.tap(sendLink);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Si cette adresse est associée à un compte, un lien de récupération sera envoyé.',
+        ),
+        findsOneWidget,
+      );
+
+      router.go('${AppRoutes.resetPasswordPath}?token=$_token');
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.queryParameters,
+        isEmpty,
+      );
+      final fields = find.byType(TextFormField);
+      expect(fields, findsNWidgets(2));
+      await tester.enterText(fields.at(0), 'nouveau-test');
+      await tester.enterText(fields.at(1), 'nouveau-test');
+      final reset = find.widgetWithText(
+        FilledButton,
+        'Réinitialiser le mot de passe',
+      );
+      await tester.ensureVisible(reset);
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        find.text('Mot de passe réinitialisé. Connectez-vous.'),
+        findsOneWidget,
+      );
+    },
+  );
+
   test(
     'a business 401 waits for an in-flight logout before clearing the session',
     () async {

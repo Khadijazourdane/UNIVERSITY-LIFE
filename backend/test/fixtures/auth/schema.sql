@@ -13,10 +13,11 @@ CREATE TABLE public.utilisateur (
   prenom VARCHAR(60) NOT NULL,
   email VARCHAR(100) UNIQUE NOT NULL,
   mot_de_passe VARCHAR(255) NOT NULL,
-  role VARCHAR(10) NOT NULL CHECK (role IN ('etudiant', 'professeur', 'admin'))
+  role VARCHAR(10) NOT NULL CHECK (role IN ('etudiant', 'professeur', 'admin')),
+  changement_mdp_requis BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO university_life_auth_test_app;
 GRANT SELECT ON public.utilisateur TO university_life_auth_test_app;
-GRANT UPDATE (mot_de_passe) ON public.utilisateur TO university_life_auth_test_app;
+GRANT UPDATE (mot_de_passe, changement_mdp_requis) ON public.utilisateur TO university_life_auth_test_app;

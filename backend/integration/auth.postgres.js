@@ -20,6 +20,7 @@ if (!isLocalPostgres(config) || config.database !== TEST_DATABASE || config.user
   throw new Error('Ces tests utilisent uniquement la base Auth locale et son rôle applicatif dédié.');
 }
 const accounts = fixtureAccounts(process.env);
+const temporaryAccounts = fixtureAccounts(process.env, { temporary: true });
 const [student] = accounts;
 const passwords = await createArgon2PasswordService();
 const pool = createPool(config);
@@ -101,20 +102,26 @@ async function startServer(t, overrides = {}) {
   return { call, origin };
 }
 
-test('les trois comptes Argon2id sont lisibles avec les seuls droits applicatifs attendus', async () => {
+test('les six comptes Argon2id sont lisibles avec les seuls droits applicatifs attendus', async () => {
   const { rows: [grants] } = await pool.query(`
     SELECT has_table_privilege('public.utilisateur', 'SELECT') AS can_read,
       has_column_privilege('public.utilisateur', 'mot_de_passe', 'UPDATE') AS can_change_password,
+      has_column_privilege('public.utilisateur', 'changement_mdp_requis', 'UPDATE') AS can_clear_requirement,
       has_column_privilege('public.utilisateur', 'role', 'UPDATE') AS can_change_role,
       has_table_privilege('public.utilisateur', 'INSERT') AS can_insert,
       has_schema_privilege('public', 'CREATE') AS can_create,
       rolsuper FROM pg_roles WHERE rolname = current_user
   `);
-  assert.deepEqual(grants, { can_read: true, can_change_password: true, can_change_role: false, can_insert: false, can_create: false, rolsuper: false });
-  for (const account of accounts) {
+  assert.deepEqual(grants, {
+    can_read: true, can_change_password: true, can_clear_requirement: true, can_change_role: false,
+    can_insert: false, can_create: false, rolsuper: false,
+  });
+  for (const account of [...accounts, ...temporaryAccounts]) {
+    const required = temporaryAccounts.includes(account);
     const record = await repository.findByEmail(account.email);
     assert.equal(record?.role, account.role);
-    assert.equal((await repository.findById(account.id))?.id_utilisateur, account.id);
+    assert.equal(record.passwordChangeRequired, required);
+    assert.deepEqual(await repository.findById(account.id), record);
     assert.equal(await passwords.verify(account.password, record.mot_de_passe), true);
   }
   assert.ok(await repository.findByEmail("absent.d'essai@edu.uiz.ac.ma") === null);
@@ -153,6 +160,7 @@ test('le serveur normal utilise PostgreSQL pour les trois rôles et révoque les
       const result = await login(account);
       assert.equal(result.status, 200);
       assert.equal(result.json.user.role, account.role);
+      assert.ok(!Object.hasOwn(result.json, 'passwordChangeRequired'));
       assert.ok(!Object.hasOwn(result.json.user, 'mot_de_passe'));
       assert.equal(result.headers['cache-control'], 'no-store');
       const token = result.json.accessToken;
@@ -194,6 +202,77 @@ test('le serveur normal utilise PostgreSQL pour les trois rôles et révoque les
     if (await passwords.verify(newPassword, current)) {
       assert.ok(await repository.updatePassword({ userId: student.id, expectedHash: current, newHash: original }));
     }
+  }
+});
+
+test('les trois rôles temporaires restaurent leur session et changent réellement le hash et le drapeau', async (t) => {
+  const { call, origin } = await startServer(t);
+  const web = { Origin: origin, 'X-Session-Transport': 'cookie' };
+  const native = { 'X-Session-Transport': 'bearer' };
+  const post = (path, body, headers) => call(`/api/auth/${path}`, { method: 'POST', body, headers });
+  const login = (account, headers, password = account.password) => post('login', { email: account.email, password }, headers);
+  const me = (headers) => call('/api/auth/me', { headers });
+
+  for (const account of temporaryAccounts) {
+    await t.test(account.role, async () => {
+      const original = await repository.findById(account.id);
+      assert.equal(original.passwordChangeRequired, true);
+      const newPassword = randomBytes(24).toString('base64url');
+
+      try {
+        const nativeLogin = await login(account, native);
+        const webLogin = await login(account, web);
+        for (const response of [nativeLogin, webLogin]) {
+          assert.equal(response.status, 200);
+          assert.equal(response.json.user.role, account.role);
+          assert.equal(response.json.passwordChangeRequired, true);
+        }
+        assert.ok(!Object.hasOwn(webLogin.json, 'accessToken'));
+        const [setCookie] = webLogin.headers['set-cookie'];
+        const [cookie] = setCookie.split(';');
+        const bearerHeaders = { ...native, Authorization: `Bearer ${nativeLogin.json.accessToken}` };
+        const cookieHeaders = { ...web, Cookie: cookie };
+        const existingSessions = [bearerHeaders, cookieHeaders];
+
+        for (const headers of existingSessions) {
+          const restored = await me(headers);
+          assert.equal(restored.status, 200);
+          assert.equal(restored.json.passwordChangeRequired, true);
+          const denied = await call('/api/admin/filieres', { headers });
+          assert.equal(denied.status, 403);
+          assert.equal(denied.json.error.code, 'PASSWORD_CHANGE_REQUIRED');
+        }
+        assert.equal(await repository.updatePassword({
+          userId: account.id, expectedHash: original.mot_de_passe, newHash: original.mot_de_passe,
+          expectedPasswordChangeRequired: false,
+        }), false);
+
+        const changed = await post('change-password', { currentPassword: account.password, newPassword }, cookieHeaders);
+        assert.equal(changed.status, 204);
+        const updated = await repository.findById(account.id);
+        assert.equal(updated.passwordChangeRequired, false);
+        assert.notEqual(updated.mot_de_passe, original.mot_de_passe);
+        assert.equal(await passwords.verify(newPassword, updated.mot_de_passe), true);
+        for (const headers of existingSessions) assert.equal((await me(headers)).status, 401);
+        assert.equal((await login(account, native)).status, 401);
+        const renewed = await login(account, native, newPassword);
+        assert.equal(renewed.status, 200);
+        assert.ok(!Object.hasOwn(renewed.json, 'passwordChangeRequired'));
+        const headers = { ...native, Authorization: `Bearer ${renewed.json.accessToken}` };
+        assert.equal((await post('logout', undefined, headers)).status, 204);
+        assert.equal((await me(headers)).status, 401);
+      } finally {
+        const current = await repository.findById(account.id);
+        if (await passwords.verify(newPassword, current.mot_de_passe)) {
+          const restored = await pool.query(
+            `UPDATE public.utilisateur SET mot_de_passe = $2, changement_mdp_requis = TRUE
+             WHERE id_utilisateur = $1 AND mot_de_passe = $3 AND changement_mdp_requis = FALSE`,
+            [account.id, original.mot_de_passe, current.mot_de_passe],
+          );
+          assert.equal(restored.rowCount, 1);
+        }
+      }
+    });
   }
 });
 

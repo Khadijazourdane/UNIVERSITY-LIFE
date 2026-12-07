@@ -91,3 +91,22 @@ export function loadAuthConfig(env = process.env) {
     tls: keyFile ? { keyFile, certFile } : null,
   };
 }
+
+export function loadRecoveryConfig(env = process.env) {
+  const webOrigin = env.AUTH_RECOVERY_WEB_ORIGIN?.trim();
+  if (!webOrigin) return null;
+  const [origin] = readCorsOrigins(webOrigin, 'AUTH_RECOVERY_WEB_ORIGIN');
+  if (!origin?.startsWith('https://') || webOrigin.includes(',')) {
+    throw new Error('AUTH_RECOVERY_WEB_ORIGIN doit désigner une seule origine HTTPS.');
+  }
+
+  const host = env.AUTH_SMTP_HOST?.trim();
+  const user = env.AUTH_SMTP_USER?.trim();
+  const password = env.AUTH_SMTP_PASSWORD;
+  const from = env.AUTH_SMTP_FROM?.trim();
+  if (!host || !user || !password || !/^[^\s@<>,]+@[^\s@<>,]+$/.test(from ?? '')) {
+    throw new Error('La récupération exige AUTH_SMTP_HOST, AUTH_SMTP_USER, AUTH_SMTP_PASSWORD et AUTH_SMTP_FROM.');
+  }
+  const port = readPort(env.AUTH_SMTP_PORT || '587', 'AUTH_SMTP_PORT');
+  return { webOrigin: origin, smtp: { host, port, user, password, from } };
+}
