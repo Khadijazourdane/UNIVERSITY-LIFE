@@ -132,6 +132,44 @@ void main() {
   });
 
   test(
+    'authenticates push and sends the revision for a conditional update',
+    () async {
+      const revision = '"fixture-revision"';
+      const next = '"next-revision"';
+      const path = '/api/push/installations/fixture';
+      transport.dio.httpClientAdapter = _Adapter((request, body) {
+        expect(request.uri.path, path);
+        expect(request.headers['Authorization'], 'Bearer fixture-bearer');
+        if (request.method == 'PUT') {
+          expect(request.headers['If-Match'], revision);
+          expect(request.headers['X-Session-Transport'], 'bearer');
+          expect(jsonDecode(utf8.decode(body)), {
+            'platform': 'android',
+            'fcmToken': 'fixture',
+          });
+        }
+        return ResponseBody.fromString(
+          '{"active":true}',
+          200,
+          headers: {
+            'etag': [request.method == 'PUT' ? next : revision],
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        );
+      });
+      final api = client();
+      final state = await api.getWithRevision<Map<String, dynamic>>(path);
+      final updated = await api.putWithRevision<Map<String, dynamic>>(
+        path,
+        expectedRevision: state.revision!,
+        data: {'platform': 'android', 'fcmToken': 'fixture'},
+      );
+      expect(updated.revision, next);
+      expect(updated.data, {'active': true});
+    },
+  );
+
+  test(
     'sends a multipart PDF with the session and reads a PDF as bytes',
     () async {
       const pdf = [37, 80, 68, 70, 45];
