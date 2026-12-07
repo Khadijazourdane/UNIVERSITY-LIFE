@@ -13,7 +13,14 @@ class TeacherCourseProvider extends ChangeNotifier {
   bool isLoading = false;
   String? error;
 
+  // Cours en cours d'ouverture ou de suppression : évite les doubles appuis.
+  final Set<String> _busy = {};
+
+  bool isBusy(String courseId) => _busy.contains(courseId);
+
   Future<void> load(String moduleId) async {
+    // On vide d'abord : jamais les cours d'un autre module ou professeur.
+    courses = [];
     isLoading = true;
     error = null;
     notifyListeners();
@@ -32,7 +39,8 @@ class TeacherCourseProvider extends ChangeNotifier {
     required String moduleId,
     required String assignmentId,
     required String title,
-    required String filePath,
+    required String fileName,
+    required Uint8List bytes,
   }) async {
     error = null;
 
@@ -40,7 +48,8 @@ class TeacherCourseProvider extends ChangeNotifier {
       await _service.publish(
         assignmentId: assignmentId,
         title: title,
-        filePath: filePath,
+        fileName: fileName,
+        bytes: bytes,
       );
 
       await load(moduleId);
@@ -53,15 +62,41 @@ class TeacherCourseProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> delete(
-    String moduleId,
-    String courseId,
-  ) async {
+  /// URL signée pour ouvrir le PDF, ou `null` en cas d'échec (voir [error]).
+  Future<Uri?> fileLink(String courseId) async {
+    if (!_busy.add(courseId)) return null;
+
+    error = null;
+    notifyListeners();
+
+    try {
+      return await _service.fetchFileLink(courseId);
+    } catch (_) {
+      error = "Impossible d'ouvrir ce cours.";
+      return null;
+    } finally {
+      _busy.remove(courseId);
+      notifyListeners();
+    }
+  }
+
+  /// Supprime le cours (ligne et fichier côté serveur). Retourne `false`
+  /// en cas d'échec : la liste reste alors inchangée.
+  Future<bool> delete(String courseId) async {
+    if (!_busy.add(courseId)) return false;
+
+    error = null;
+    notifyListeners();
+
     try {
       await _service.delete(courseId);
-      await load(moduleId);
+      courses = courses.where((course) => course.id != courseId).toList();
+      return true;
     } catch (_) {
       error = 'Impossible de supprimer le cours.';
+      return false;
+    } finally {
+      _busy.remove(courseId);
       notifyListeners();
     }
   }

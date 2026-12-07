@@ -17,9 +17,13 @@ import 'package:university_life/features/auth/services/http_auth_service.dart';
 import 'package:university_life/features/teacher/teacher_providers.dart';
 
 class UniversityLifeApp extends StatefulWidget {
-  const UniversityLifeApp({super.key, this.authService});
+  const UniversityLifeApp({super.key, this.authService, this.sessionClient});
 
   final AuthService? authService;
+
+  /// Transport des services métier. Par défaut il est construit avec le
+  /// service d'authentification ; ce paramètre permet de l'injecter (tests).
+  final SessionHttpClient? sessionClient;
 
   @override
   State<UniversityLifeApp> createState() => _UniversityLifeAppState();
@@ -34,6 +38,7 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
   @override
   void initState() {
     super.initState();
+    _sessionClient = widget.sessionClient;
     _authProvider = AuthProvider(
       service: widget.authService ?? _createAuthService(),
     );

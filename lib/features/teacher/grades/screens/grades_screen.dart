@@ -12,7 +12,8 @@ import '../../modules/models/teacher_module_model.dart';
 import '../../widgets/form_helpers.dart';
 import '../providers/teacher_grade_provider.dart';
 
-/// « Saisie des notes » d'un module.
+/// « Saisie des notes » d'un module : un onglet par type d'évaluation,
+/// brouillon enregistré à part, publication confirmée.
 class GradesScreen extends StatefulWidget {
   const GradesScreen({super.key, required this.module});
 
@@ -34,26 +35,34 @@ class _GradesScreenState extends State<GradesScreen> {
     });
   }
 
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Future<void> _save() async {
     final provider = context.read<TeacherGradeProvider>();
     final ok = await provider.save(widget.module.id);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? 'Notes enregistrées.' : (provider.error ?? 'Corrigez les erreurs.'),
-        ),
-      ),
+    _showMessage(
+      ok ? 'Brouillon enregistré.' : (provider.error ?? 'Corrigez les erreurs.'),
     );
   }
 
   Future<void> _publish() async {
+    final provider = context.read<TeacherGradeProvider>();
+    final label = TeacherGradeProvider.typeLabel(provider.selectedType);
+    final count = provider.pendingPublishCount;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Publier les notes ?'),
-        content: const Text(
-          'Les notes saisies seront enregistrées puis visibles par les étudiants.',
+        title: Text('Publier les notes $label ?'),
+        content: Text(
+          '$count note(s) $label seront enregistrées puis visibles par les '
+          'étudiants. Une note modifiée ensuite repasse en brouillon jusqu\'à '
+          'la prochaine publication.',
         ),
         actions: [
           TextButton(
@@ -68,17 +77,19 @@ class _GradesScreenState extends State<GradesScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final provider = context.read<TeacherGradeProvider>();
+
     final ok = await provider.publish(widget.module.id);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? 'Notes publiées.' : (provider.error ?? 'Corrigez les erreurs.'),
-        ),
-      ),
+    _showMessage(
+      ok ? 'Notes $label publiées.' : (provider.error ?? 'Corrigez les erreurs.'),
     );
   }
+
+  String _statusLabel(GradeStatus status) => switch (status) {
+        GradeStatus.published => 'Publiée',
+        GradeStatus.draft => 'Brouillon',
+        GradeStatus.empty => 'Non saisie',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -95,115 +106,143 @@ class _GradesScreenState extends State<GradesScreen> {
               subtitle:
                   '${module.name} · ${module.groups.join(', ')} · Sur ${module.gradeScale.toStringAsFixed(0)}',
             ),
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  if (provider.isLoading) return const LoadingView();
-                  if (provider.students.isEmpty) {
-                    return ErrorView(provider.error ?? 'Aucun étudiant.');
-                  }
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(
-                            AppDimensions.phoneHorizontalMargin,
-                          ),
-                          itemCount: provider.students.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: AppDimensions.space12),
-                          itemBuilder: (context, index) {
-                            final s = provider.students[index];
-                            return AppCard(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(top: 14),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.fullName,
-                                            style: AppTextStyles.body.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          if (provider.isPublished(s.id))
-                                            Text(
-                                              'Publiée',
-                                              style:
-                                                  AppTextStyles.body.copyWith(
-                                                    fontSize: 12,
-                                                  ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppDimensions.space12),
-                                  SizedBox(
-                                    width: 120,
-                                    child: TextFormField(
-                                      key: ValueKey('grade_${s.id}'),
-                                      initialValue: provider.initialText(s.id),
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          ),
-                                      decoration: formInputDecoration(
-                                        hint:
-                                            '/ ${provider.scale.toStringAsFixed(0)}',
-                                        errorText: provider.errorFor(s.id),
-                                      ),
-                                      onChanged: (v) =>
-                                          provider.setInput(s.id, v),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(
-                          AppDimensions.phoneHorizontalMargin,
-                        ),
+            Expanded(child: _buildBody(provider)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(TeacherGradeProvider provider) {
+    if (provider.isLoading) return const LoadingView();
+    if (provider.students.isEmpty) {
+      return ErrorView(provider.error ?? 'Aucun étudiant.');
+    }
+
+    final busy = provider.isSaving || provider.isPublishing;
+    final label = TeacherGradeProvider.typeLabel(provider.selectedType);
+    final otherErrors = provider.typesWithErrors
+        .where((type) => type != provider.selectedType)
+        .map(TeacherGradeProvider.typeLabel)
+        .toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppDimensions.phoneHorizontalMargin,
+            AppDimensions.space8,
+            AppDimensions.phoneHorizontalMargin,
+            AppDimensions.space8,
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: [
+                for (final type in TeacherGradeProvider.gradeTypes)
+                  ButtonSegment<String>(
+                    value: type,
+                    label: Text(TeacherGradeProvider.typeLabel(type)),
+                  ),
+              ],
+              selected: {provider.selectedType},
+              onSelectionChanged: (selection) =>
+                  provider.selectType(selection.first),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(AppDimensions.phoneHorizontalMargin),
+            itemCount: provider.students.length,
+            separatorBuilder: (_, _) =>
+                const SizedBox(height: AppDimensions.space12),
+            itemBuilder: (context, index) {
+              final student = provider.students[index];
+              final status = provider.statusFor(student.id);
+
+              return AppCard(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 14),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            AppButton(
-                              label: 'Enregistrer les notes',
-                              isLoading: provider.isSaving,
-                              onPressed: (provider.hasErrors ||
-                                      provider.isSaving ||
-                                      provider.isPublishing)
-                                  ? null
-                                  : _save,
+                            Text(
+                              student.fullName,
+                              style: AppTextStyles.body.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                            const SizedBox(height: AppDimensions.space12),
-                            AppButton(
-                              label: 'Publier les notes',
-                              isLoading: provider.isPublishing,
-                              onPressed: (provider.hasErrors ||
-                                      provider.isSaving ||
-                                      provider.isPublishing)
-                                  ? null
-                                  : _publish,
+                            Text(
+                              _statusLabel(status),
+                              style: AppTextStyles.caption,
                             ),
                           ],
                         ),
                       ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
+                    ),
+                    const SizedBox(width: AppDimensions.space12),
+                    SizedBox(
+                      width: 120,
+                      child: TextFormField(
+                        key: ValueKey('grade_${provider.selectedType}_${student.id}'),
+                        initialValue: provider.initialText(student.id),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: formInputDecoration(
+                          hint: '/ ${provider.scale.toStringAsFixed(0)}',
+                          errorText: provider.errorFor(student.id),
+                        ),
+                        onChanged: (value) =>
+                            provider.setInput(student.id, value),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.all(AppDimensions.phoneHorizontalMargin),
+          child: Column(
+            children: [
+              if (otherErrors.isNotEmpty) ...[
+                Text(
+                  'Corrigez aussi les notes ${otherErrors.join(', ')}.',
+                  style: AppTextStyles.compactBody,
+                ),
+                const SizedBox(height: AppDimensions.space12),
+              ],
+              AppButton(
+                label: 'Enregistrer le brouillon',
+                isLoading: provider.isSaving,
+                onPressed: (provider.hasErrors ||
+                        busy ||
+                        !provider.hasUnsavedChanges)
+                    ? null
+                    : _save,
+              ),
+              const SizedBox(height: AppDimensions.space12),
+              AppButton(
+                label: 'Publier les notes $label',
+                isLoading: provider.isPublishing,
+                onPressed: (provider.hasErrors ||
+                        busy ||
+                        provider.pendingPublishCount == 0)
+                    ? null
+                    : _publish,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

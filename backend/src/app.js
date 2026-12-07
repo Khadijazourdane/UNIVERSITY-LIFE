@@ -1,8 +1,6 @@
-
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import path from 'node:path';
 
 import { protectBusinessWrites } from './middleware/csrf-protection.js';
 import { errorHandler } from './middleware/error-handler.js';
@@ -13,6 +11,8 @@ import { studentRouter } from './modules/student/student.routes.js';
 import { healthRouter } from './routes/health.routes.js';
 import { createTeacherRouter } from './modules/teacher/teacher.routes.js';
 import { createAdminRouter } from './modules/admin/admin.routes.js';
+import { createFileLinks } from './modules/files/file-links.js';
+import { createFilesRouter } from './modules/files/files.routes.js';
 
 export function createApp({
   corsOrigins = [],
@@ -21,6 +21,7 @@ export function createApp({
   teacherRepository,
   adminRepository,
   trustProxyIp,
+  fileLinks = createFileLinks(),
 } = {}) {
   const app = express();
 
@@ -55,11 +56,20 @@ export function createApp({
   app.use('/api/teacher', sessionMiddleware, createTeacherRouter({
     authService,
     repository: teacherRepository,
+    fileLinks,
   }));
   app.use('/api/admin', sessionMiddleware, createAdminRouter({
     authService,
     repository: adminRepository,
   }));
+  // Téléchargement par lien signé (le lien est demandé via une route authentifiée).
+  if (teacherRepository) {
+    app.use('/api/files', createFilesRouter({
+      repository: teacherRepository,
+      links: fileLinks,
+    }));
+  }
+
   app.use('/api/student', (request, response, next) => {
     const corsForOrigin = webOrigins.includes(request.get('Origin'))
       ? sessionCors
@@ -70,14 +80,8 @@ export function createApp({
   if (corsOrigins.length > 0) app.use(publicCors);
   app.use(parseJson);
 
-  // Accès aux fichiers PDF uploadés.
-  // Attention : cette route rend les fichiers accessibles
-  // sans authentification. À remplacer par un téléchargement protégé
-  // si les documents sont réservés aux utilisateurs connectés.
-  app.use(
-    '/uploads',
-    express.static(path.resolve('uploads')),
-  );
+  // Les PDF de cours ne sont plus servis en statique : le téléchargement
+  // passe par des routes authentifiées qui vérifient les droits.
 
   app.use(healthRouter);
   app.use(notFound);

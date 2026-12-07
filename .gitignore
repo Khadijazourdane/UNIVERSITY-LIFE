@@ -71,3 +71,6 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+/backend/certs/
+/backend/uploads/
+.vscode/

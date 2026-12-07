@@ -14,7 +14,7 @@ export function isBrowserRequest(request) {
 
 export function assertAuthHttps(request) {
   if (!request.secure) {
-    throw new AuthError('HTTPS_REQUIRED');
+      throw new AuthError('HTTPS_REQUIRED');
   }
 }
 

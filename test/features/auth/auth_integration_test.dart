@@ -12,6 +12,7 @@ import 'package:university_life/app.dart';
 import 'package:university_life/core/navigation/app_routes.dart';
 import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/api_exception.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
 import 'package:university_life/features/admin/dashboard/screens/admin_dashboard_screen.dart';
 import 'package:university_life/features/auth/models/auth_session.dart';
@@ -85,6 +86,46 @@ HttpAuthService _service(SessionTokenStore? store, _Responder reply) {
   final client = ApiClient(baseUri: Uri.parse('https://auth.example.test'));
   client.dio.httpClientAdapter = _Adapter(reply);
   return HttpAuthService(client, tokenStore: store);
+}
+
+// Transport des services professeur : réponses minimales par route, ce qui
+// suffit à ouvrir l'espace professeur sans appeler un vrai serveur.
+SessionHttpClient _teacherApi() {
+  final client = ApiClient(baseUri: Uri.parse('https://api.example.test'));
+  client.dio.httpClientAdapter = _Adapter((options) {
+    final path = options.uri.path;
+    expect(path, startsWith('/api/teacher/'));
+    final body = switch (path) {
+      '/api/teacher/profile' => jsonEncode({
+        'id_professeur': 3,
+        'nom': 'Alaoui',
+        'prenom': 'Laila',
+        'email': 'laila@uiz.ac.ma',
+        'specialite': 'Informatique',
+      }),
+      '/api/teacher/dashboard' => jsonEncode({
+        'modules': 0,
+        'groupes': 0,
+        'etudiants': 0,
+        'cours': 0,
+        'seances_aujourdhui': <Object>[],
+      }),
+      _ => '[]',
+    };
+    return ResponseBody.fromString(
+      body,
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  });
+  final session = Object();
+  return SessionHttpClient(
+    client: client,
+    currentSession: () => session,
+    onSessionInvalidated: (_) async {},
+  );
 }
 
 Future<void> _submitLogin(WidgetTester tester) async {
@@ -330,11 +371,19 @@ void main() {
         expect(options.data, {'email': _email, 'password': _password});
         return _session(role, login: true);
       });
-      await tester.pumpWidget(UniversityLifeApp(authService: service));
+      await tester.pumpWidget(
+        UniversityLifeApp(
+          authService: service,
+          sessionClient: role == 'professeur' ? _teacherApi() : null,
+        ),
+      );
       await tester.pumpAndSettle();
       await _submitLogin(tester);
       await tester.pumpAndSettle();
       expect(find.byType(screen), findsOneWidget);
+      if (role == 'professeur') {
+        expect(find.text('Bonjour, Laila.'), findsOneWidget);
+      }
       final router = GoRouter.of(tester.element(find.byType(screen)));
       expect(router.routeInformationProvider.value.uri.path, path);
       if (role == 'admin') {

@@ -1,43 +1,48 @@
+import 'package:university_life/core/network/session_http_client.dart';
 import '../models/grade_entry_model.dart';
 import '../../services/teacher_api_helper.dart';
 
 class TeacherGradeService {
-  final TeacherApiHelper _api = TeacherApiHelper();
+  TeacherGradeService(this._http);
+
+  final SessionHttpClient _http;
+  final TeacherApiHelper _json = const TeacherApiHelper();
 
   Future<List<GradeEntryModel>> fetchGrades(String moduleId) async {
-    final response = await _api.client.dio.get(
-      '/api/teacher/modules/$moduleId/grades',
-    );
+    final data = await _http.get<dynamic>('/api/teacher/modules/$moduleId/grades');
 
-    return _api.list(response.data).map((row) {
+    return _json.list(data).map((row) {
       final item = Map<String, dynamic>.from(row);
 
       return GradeEntryModel(
         studentId: item['id_etudiant'].toString(),
+        type: item['type_evaluation'].toString(),
         value: double.parse(item['valeur'].toString()),
         published: item['publiee'] == true,
       );
     }).toList();
   }
 
-  /// Rend les notes du module visibles pour les étudiants.
-  Future<void> publishGrades(String moduleId) async {
-    await _api.client.dio.post(
+  /// Rend visibles pour les étudiants les brouillons d'un type d'évaluation.
+  Future<void> publishGrades(String moduleId, String type) async {
+    await _http.post<dynamic>(
       '/api/teacher/modules/$moduleId/grades/publish',
+      data: {'type': type},
     );
   }
 
+  /// Enregistre des brouillons ; `value: null` efface un brouillon.
   Future<void> saveGrades(
     String moduleId,
-    Map<String, double> grades,
+    List<GradeChange> changes,
   ) async {
-    await _api.client.dio.post(
+    await _http.post<dynamic>(
       '/api/teacher/modules/$moduleId/grades',
       data: {
-        'grades': grades.entries.map((entry) => {
-          'studentId': int.parse(entry.key),
-          'type': 'ds',
-          'value': entry.value,
+        'grades': changes.map((change) => {
+          'studentId': int.parse(change.studentId),
+          'type': change.type,
+          'value': change.value,
         }).toList(),
       },
     );

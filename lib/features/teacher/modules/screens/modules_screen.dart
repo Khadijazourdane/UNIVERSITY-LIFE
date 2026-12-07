@@ -8,11 +8,14 @@ import '../../../../shared/widgets/app_card.dart';
 import '../../../../shared/widgets/error_view.dart';
 import '../../../../shared/widgets/loading_view.dart';
 import '../../../../shared/widgets/screen_header.dart';
+import '../../dashboard/models/teacher_dashboard_model.dart';
+import '../../dashboard/providers/teacher_dashboard_provider.dart';
 import '../models/teacher_module_model.dart';
 import '../providers/teacher_module_provider.dart';
 import 'module_detail_screen.dart';
 
-/// Accueil du professeur : module à la une + liste de ses modules.
+/// Accueil du professeur : chiffres clés, séances du jour, module à la une
+/// et liste de ses modules.
 class ModulesScreen extends StatefulWidget {
   const ModulesScreen({super.key});
 
@@ -21,14 +24,12 @@ class ModulesScreen extends StatefulWidget {
 }
 
 class _ModulesScreenState extends State<ModulesScreen> {
-  // TODO : remplacer par le nom du compte connecté (auth).
-  static const _teacherName = 'Leila';
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<TeacherModuleProvider>().load();
+      context.read<TeacherDashboardProvider>().load();
     });
   }
 
@@ -43,6 +44,8 @@ class _ModulesScreenState extends State<ModulesScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TeacherModuleProvider>();
+    final dashboard = context.watch<TeacherDashboardProvider>();
+    final firstName = dashboard.profile?.firstName;
 
     return Scaffold(
       body: SafeArea(
@@ -50,17 +53,20 @@ class _ModulesScreenState extends State<ModulesScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ScreenHeader(
-              title: 'Bonjour, $_teacherName.',
-              subtitle: 'Espace enseignement',
+              title: firstName == null ? 'Bonjour.' : 'Bonjour, $firstName.',
+              subtitle: dashboard.profile?.specialty ?? 'Espace enseignement',
             ),
-            Expanded(child: _buildBody(provider)),
+            Expanded(child: _buildBody(provider, dashboard)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildBody(TeacherModuleProvider provider) {
+  Widget _buildBody(
+    TeacherModuleProvider provider,
+    TeacherDashboardProvider dashboardProvider,
+  ) {
     if (provider.isLoading) return const LoadingView();
     if (provider.error != null) return ErrorView(provider.error!);
     if (provider.modules.isEmpty) {
@@ -68,12 +74,23 @@ class _ModulesScreenState extends State<ModulesScreen> {
     }
 
     final featured = provider.modules.first;
+    final dashboard = dashboardProvider.dashboard;
+
     return ListView(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimensions.phoneHorizontalMargin,
         vertical: AppDimensions.space8,
       ),
       children: [
+        if (dashboard != null) ...[
+          _StatsGrid(dashboard: dashboard),
+          const SizedBox(height: AppDimensions.space24),
+          _TodaySessions(sessions: dashboard.todaySessions),
+          const SizedBox(height: AppDimensions.space24),
+        ] else if (dashboardProvider.error != null) ...[
+          Text(dashboardProvider.error!, style: AppTextStyles.compactBody),
+          const SizedBox(height: AppDimensions.space16),
+        ],
         AppBanner(
           eyebrow: 'Module à la une',
           title: featured.name,
@@ -115,6 +132,144 @@ class _ModulesScreenState extends State<ModulesScreen> {
           ),
           const SizedBox(height: AppDimensions.space12),
         ],
+      ],
+    );
+  }
+}
+
+/// Quatre chiffres clés, en deux lignes pour rester lisibles sur petit écran.
+class _StatsGrid extends StatelessWidget {
+  const _StatsGrid({required this.dashboard});
+
+  final TeacherDashboard dashboard;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                value: dashboard.modulesCount,
+                label: 'Modules',
+              ),
+            ),
+            const SizedBox(width: AppDimensions.space12),
+            Expanded(
+              child: _StatCard(
+                value: dashboard.groupsCount,
+                label: 'Groupes',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppDimensions.space12),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                value: dashboard.studentsCount,
+                label: 'Étudiants',
+              ),
+            ),
+            const SizedBox(width: AppDimensions.space12),
+            Expanded(
+              child: _StatCard(
+                value: dashboard.coursesCount,
+                label: 'Cours publiés',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.value, required this.label});
+
+  final int value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$value', style: AppTextStyles.pageTitle),
+          const SizedBox(height: 2),
+          Text(label, style: AppTextStyles.compactBody),
+        ],
+      ),
+    );
+  }
+}
+
+class _TodaySessions extends StatelessWidget {
+  const _TodaySessions({required this.sessions});
+
+  final List<TodaySession> sessions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Aujourd'hui", style: AppTextStyles.sectionTitle),
+        const SizedBox(height: AppDimensions.space12),
+        if (sessions.isEmpty)
+          Text(
+            "Aucune séance prévue aujourd'hui.",
+            style: AppTextStyles.compactBody,
+          )
+        else
+          for (final session in sessions) ...[
+            AppCard(
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 56,
+                    child: Text(
+                      session.startTime,
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          session.moduleName,
+                          style: AppTextStyles.body.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${session.typeLabel} · ${session.group} · '
+                          '${session.room ?? 'Salle à confirmer'} · '
+                          'jusqu\'à ${session.endTime}',
+                          style: AppTextStyles.compactBody,
+                        ),
+                        Text(
+                          session.attendanceDone
+                              ? 'Appel fait'
+                              : 'Appel à faire',
+                          style: AppTextStyles.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppDimensions.space12),
+          ],
       ],
     );
   }

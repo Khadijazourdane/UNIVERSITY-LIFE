@@ -32,9 +32,10 @@ const teacherErrors = new Map([
   ['INVALID_MODULE_ID', [400, 'Identifiant de module invalide.']],
   ['INVALID_SESSION_ID', [400, 'Identifiant de séance invalide.']],
   ['INVALID_COURSE_ID', [400, 'Identifiant de cours invalide.']],
+  ['INVALID_NOTIFICATION_ID', [400, 'Identifiant de notification invalide.']],
   ['INVALID_COURSE', [400, 'Titre, affectation ou fichier invalide.']],
   ['INVALID_GRADES', [400, 'Liste de notes invalide.']],
-  ['INVALID_GRADE', [400, 'Note invalide : étudiant, type (ds, tp, examen) ou valeur entre 0 et 20.']],
+  ['INVALID_GRADE', [400, 'Note invalide : étudiant, type (ds, tp, examen) ou valeur entre 0 et 20 (null pour effacer un brouillon).']],
   ['INVALID_ATTENDANCE', [400, 'Liste de présences invalide.']],
   ['MODULE_NOT_ASSIGNED', [403, 'Ce module ne vous est pas affecté.']],
   ['STUDENT_NOT_ASSIGNED', [403, 'Cet étudiant ne fait pas partie de vos groupes.']],
@@ -42,7 +43,10 @@ const teacherErrors = new Map([
   ['PROFESSOR_NOT_FOUND', [404, 'Profil professeur introuvable.']],
   ['ASSIGNMENT_NOT_FOUND', [404, 'Affectation introuvable.']],
   ['COURSE_NOT_FOUND', [404, 'Cours introuvable.']],
-  ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note enregistrée à publier pour ce module.']],
+  ['NOTIFICATION_NOT_FOUND', [404, 'Notification introuvable.']],
+  ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note en brouillon à publier.']],
+  ['GRADE_PUBLISHED', [409, 'Une note publiée ne peut pas être supprimée.']],
+  ['FILE_LINK_INVALID', [403, 'Lien de téléchargement expiré ou invalide.']],
 ]);
 
 // Erreurs métier de l'espace administrateur : code -> [statut HTTP, message].
