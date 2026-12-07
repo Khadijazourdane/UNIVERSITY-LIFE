@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:provider/single_child_widget.dart';
 
 import 'package:university_life/core/navigation/app_router.dart';
 import 'package:university_life/core/network/api_client.dart';
@@ -17,9 +18,14 @@ import 'package:university_life/features/auth/services/http_auth_service.dart';
 import 'package:university_life/features/teacher/teacher_providers.dart';
 
 class UniversityLifeApp extends StatefulWidget {
-  const UniversityLifeApp({super.key, this.authService});
+  const UniversityLifeApp({
+    super.key,
+    this.authService,
+    this.roleProviders = buildTeacherProviders,
+  });
 
   final AuthService? authService;
+  final List<SingleChildWidget> Function() roleProviders;
 
   @override
   State<UniversityLifeApp> createState() => _UniversityLifeAppState();
@@ -81,7 +87,7 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         if (_sessionClient case final client?)
           Provider<SessionHttpClient>.value(value: client),
-        ...buildTeacherProviders(),
+        ...widget.roleProviders(),
       ],
       child: MaterialApp.router(
         title: 'University Life',

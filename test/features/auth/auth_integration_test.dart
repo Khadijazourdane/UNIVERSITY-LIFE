@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:university_life/app.dart';
 import 'package:university_life/core/navigation/app_routes.dart';
@@ -20,10 +21,20 @@ import 'package:university_life/features/auth/screens/login_screen.dart';
 import 'package:university_life/features/auth/services/http_auth_service.dart';
 import 'package:university_life/features/student/dashboard/screens/student_dashboard_screen.dart';
 import 'package:university_life/features/teacher/teacher_shell.dart';
+import 'package:university_life/features/teacher/modules/models/teacher_module_model.dart';
+import 'package:university_life/features/teacher/modules/providers/teacher_module_provider.dart';
+import 'package:university_life/features/teacher/modules/services/teacher_module_service.dart';
+import 'package:university_life/features/teacher/notifications/providers/teacher_notification_provider.dart';
+import 'package:university_life/features/teacher/notifications/services/teacher_notification_service.dart';
 
 const _token = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const _email = 'exemple@edu.uiz.ac.ma';
 const _password = 'mot-de-passe-du-test';
+
+class _EmptyTeacherModules implements TeacherModuleService {
+  @override
+  Future<List<TeacherModule>> fetchModules() async => [];
+}
 
 class _MemoryStore implements SessionTokenStore {
   _MemoryStore([this.token]);
@@ -330,7 +341,20 @@ void main() {
         expect(options.data, {'email': _email, 'password': _password});
         return _session(role, login: true);
       });
-      await tester.pumpWidget(UniversityLifeApp(authService: service));
+      await tester.pumpWidget(
+        UniversityLifeApp(
+          authService: service,
+          roleProviders: () => [
+            ChangeNotifierProvider(
+              create: (_) => TeacherModuleProvider(_EmptyTeacherModules()),
+            ),
+            ChangeNotifierProvider(
+              create: (_) =>
+                  TeacherNotificationProvider(TeacherNotificationService()),
+            ),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
       await _submitLogin(tester);
       await tester.pumpAndSettle();
