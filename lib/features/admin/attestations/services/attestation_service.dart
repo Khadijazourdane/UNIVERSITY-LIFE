@@ -1,27 +1,50 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/features/admin/attestations/models/attestation_request_model.dart';
-import 'package:university_life/features/admin/services/admin_api.dart';
 
 class AttestationService {
-  AttestationService({AdminApi? api}) : _api = api ?? AdminApi.shared;
+  AttestationService(this._client);
 
-  static const _path = '/admin/attestations';
+  static const _path = '/api/admin/attestations';
 
-  final AdminApi _api;
+  final SessionHttpClient _client;
 
   Future<List<AttestationRequest>> fetchAll() async {
-    final requests = await _api.fetchAll(_path, AttestationRequest.fromJson);
+    final items = await _client.get<List<dynamic>>(_path);
+    if (items == null) {
+      throw const FormatException('Liste des demandes manquante.');
+    }
+    final requests = items.map(
+      (item) => AttestationRequest.fromJson(item as Map<String, dynamic>),
+    );
     final pending = requests.where(
-          (request) => request.status == AttestationStatus.pending,
+      (request) => request.status == AttestationStatus.pending,
     );
     final processed = requests.where(
-          (request) => request.status != AttestationStatus.pending,
+      (request) => request.status != AttestationStatus.pending,
     );
     return [...pending, ...processed];
   }
 
-  Future<void> accept(String id) =>
-      _api.put('$_path/$id', {'status': 'accepted'});
+  Future<void> publish(String id, Uint8List pdf, String name) async {
+    await _client.post<void>(
+      '$_path/$id/pdf',
+      data: FormData.fromMap({
+        'file': MultipartFile.fromBytes(
+          pdf,
+          filename: name,
+          contentType: DioMediaType('application', 'pdf'),
+        ),
+      }),
+    );
+  }
 
-  Future<void> refuse(String id, {String reason = ''}) =>
-      _api.put('$_path/$id', {'status': 'refused', 'reason': reason});
+  Future<void> refuse(String id, {String reason = ''}) async {
+    await _client.put<void>(
+      '$_path/$id',
+      data: {'status': 'refused', 'reason': reason},
+    );
+  }
 }

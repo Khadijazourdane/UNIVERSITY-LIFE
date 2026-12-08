@@ -1,32 +1,26 @@
-import 'package:dio/dio.dart';
+import 'dart:typed_data';
+
+import 'package:university_life/core/network/session_http_client.dart';
 
 class CourseDocument {
   const CourseDocument({
     required this.title,
     required this.module,
-    required this.url,
+    required this.pdfPath,
   });
 
   final String title;
   final String module;
-  final Uri url;
+  final String pdfPath;
 }
 
 class StudentCoursesService {
-  final _dio = Dio(
-    BaseOptions(
-      baseUrl: const String.fromEnvironment(
-        'API_BASE_URL',
-        defaultValue: 'http://127.0.0.1:3001',
-      ),
-      connectTimeout: const Duration(seconds: 5),
-      receiveTimeout: const Duration(seconds: 5),
-    ),
-  );
+  StudentCoursesService(this._client);
+
+  final SessionHttpClient _client;
 
   Future<List<CourseDocument>> fetchDocuments() async {
-    final response = await _dio.get<List<dynamic>>('/api/student/courses');
-    final items = response.data;
+    final items = await _client.get<List<dynamic>>('/api/student/courses');
     if (items == null) {
       throw const FormatException('Liste des cours PDF manquante.');
     }
@@ -36,10 +30,12 @@ class StudentCoursesService {
         CourseDocument(
           title: item['title'] as String,
           module: item['module'] as String,
-          url: response.realUri.resolve(item['pdfPath'] as String),
+          pdfPath: item['pdfPath'] as String,
         ),
     ];
   }
 
-  void close() => _dio.close(force: true);
+  Future<Uint8List> downloadPdf(String pdfPath) {
+    return _client.downloadPdf(pdfPath);
+  }
 }

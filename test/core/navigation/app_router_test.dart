@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 import 'package:university_life/core/navigation/app_router.dart';
 import 'package:university_life/core/navigation/app_routes.dart';
 import 'package:university_life/core/theme/app_theme.dart';
@@ -20,7 +21,10 @@ Future<GoRouter> _pumpRouter(
     authProvider.dispose();
   });
   await tester.pumpWidget(
-    MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+    ChangeNotifierProvider<AuthProvider>.value(
+      value: authProvider,
+      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+    ),
   );
   return router;
 }
@@ -95,7 +99,7 @@ void main() {
   ) async {
     final authProvider = AuthProvider(
       initialState: const AuthState.authenticated(
-        AuthSession(role: UserRole.student),
+        AuthSession(role: UserRole.student, firstName: 'Lina'),
       ),
     );
     final router = await _pumpRouter(tester, authProvider);

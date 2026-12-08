@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/student/grades/models/grade_model.dart';
@@ -12,12 +14,13 @@ class GradesScreen extends StatefulWidget {
 }
 
 class _GradesScreenState extends State<GradesScreen> {
-  final _service = GradesService();
+  late final GradesService _service;
   late Future<List<Grade>> _grades;
 
   @override
   void initState() {
     super.initState();
+    _service = GradesService(context.read<SessionHttpClient>());
     _grades = _service.fetchGrades();
   }
 
