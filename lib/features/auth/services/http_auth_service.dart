@@ -82,6 +82,7 @@ class HttpAuthService implements AuthService {
     final expiresAt = date is String ? DateTime.tryParse(date) : null;
     if (expiresAt == null || !expiresAt.isUtc) throw _invalidResponse;
     if (!expiresAt.isAfter(DateTime.now())) throw _sessionInvalid;
+    final firstName = user is Map<String, dynamic> ? user['prenom'] : null;
     final passwordChangeRequired = payload['passwordChangeRequired'];
     if (payload.containsKey('passwordChangeRequired') &&
         passwordChangeRequired is! bool) {
@@ -90,6 +91,7 @@ class HttpAuthService implements AuthService {
     return AuthSession(
       role: role,
       expiresAt: expiresAt,
+      firstName: firstName is String ? firstName.trim() : null,
       passwordChangeRequired: passwordChangeRequired == true,
     );
   }

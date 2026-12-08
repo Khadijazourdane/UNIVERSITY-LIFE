@@ -15,6 +15,8 @@ import { createPasswordRecoveryService } from './modules/auth/password-recovery.
 import { createSmtpPasswordRecoveryMailer } from './modules/auth/password-recovery.mailer.js';
 import { createTeacherRepository } from './modules/teacher/teacher.repository.js';
 import { createAdminRepository } from './modules/admin/admin.repository.js';
+import { createStudentRepository } from './modules/student/student.repository.js';
+import { createAdminAttestationsRepository } from './modules/admin/admin-attestations.repository.js';
 import { createPushRepository } from './modules/push/push.repository.js';
 import { createFirebaseMessaging, createPushSender } from './modules/push/push.sender.js';
 
@@ -44,6 +46,8 @@ async function startServer() {
   const adminRepository = pool
    ? createAdminRepository(pool)
    : undefined;
+  const studentRepository = pool ? createStudentRepository(pool) : undefined;
+  const adminAttestationsRepository = pool ? createAdminAttestationsRepository(pool) : undefined;
   let server;
 
   try {
@@ -86,8 +90,17 @@ async function startServer() {
       }
     }
     server = await createListener(createApp({
-      corsOrigins, webOrigins, authService, recoveryService, teacherRepository, adminRepository, trustProxyIp,
-      pushRepository, pushSender: createPushSender({ repository: pushRepository, messaging }),
+      corsOrigins,
+      webOrigins,
+      authService,
+      recoveryService,
+      teacherRepository,
+      adminRepository,
+      adminAttestationsRepository,
+      studentRepository,
+      trustProxyIp,
+      pushRepository,
+      pushSender: createPushSender({ repository: pushRepository, messaging }),
     }), tls);
     try {
       const listening = once(server, 'listening');
