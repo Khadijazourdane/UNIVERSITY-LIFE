@@ -1,4 +1,7 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/features/student/attestations/services/student_attestations_service.dart';
 
@@ -11,19 +14,15 @@ class StudentAttestationsScreen extends StatefulWidget {
 }
 
 class _StudentAttestationsScreenState extends State<StudentAttestationsScreen> {
-  final _service = StudentAttestationsService();
+  late final StudentAttestationsService _service;
   late Future<List<StudentAttestation>> _requests;
+  int? _downloadingRequest;
 
   @override
   void initState() {
     super.initState();
+    _service = StudentAttestationsService(context.read<SessionHttpClient>());
     _requests = _service.fetchRequests();
-  }
-
-  @override
-  void dispose() {
-    _service.close();
-    super.dispose();
   }
 
   void _reload() {
@@ -43,6 +42,25 @@ class _StudentAttestationsScreenState extends State<StudentAttestationsScreen> {
     _reload();
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Demande envoyée.')));
+  }
+
+  Future<void> _downloadPdf(int id) async {
+    if (_downloadingRequest != null) return;
+    setState(() => _downloadingRequest = id);
+    try {
+      final bytes = await _service.downloadPdf(id);
+      if (!mounted) return;
+      await FilePicker.saveFile(fileName: 'attestation-$id.pdf', bytes: bytes);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Impossible de télécharger l’attestation.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingRequest = null);
+    }
   }
 
   @override
@@ -98,6 +116,7 @@ class _StudentAttestationsScreenState extends State<StudentAttestationsScreen> {
                     itemCount: requests.length,
                     itemBuilder: (context, index) {
                       final request = requests[index];
+                      final id = request.id;
                       final date = MaterialLocalizations.of(context)
                           .formatCompactDate(request.requestedAt);
                       return Card(
@@ -107,6 +126,25 @@ class _StudentAttestationsScreenState extends State<StudentAttestationsScreen> {
                             'Demandée le $date\n${request.statusLabel}',
                           ),
                           isThreeLine: true,
+                          trailing:
+                              id != null &&
+                                  request.status == 'accepted' &&
+                                  request.pdfAvailable
+                              ? _downloadingRequest == id
+                                    ? const SizedBox.square(
+                                        dimension: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : IconButton(
+                                        tooltip: 'Télécharger le PDF',
+                                        onPressed: _downloadingRequest == null
+                                            ? () => _downloadPdf(id)
+                                            : null,
+                                        icon: const Icon(Icons.download),
+                                      )
+                              : null,
                         ),
                       );
                     },

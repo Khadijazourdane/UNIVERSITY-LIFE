@@ -1,8 +1,10 @@
 import 'package:university_life/features/admin/services/admin_api.dart';
+
 enum AttestationStatus {
   pending('En attente'),
   accepted('Acceptée'),
   refused('Refusée');
+
   const AttestationStatus(this.label);
   final String label;
   static AttestationStatus parse(String value) => switch (value) {
@@ -11,6 +13,7 @@ enum AttestationStatus {
     _ => AttestationStatus.pending,
   };
 }
+
 class AttestationRequest {
   const AttestationRequest({
     required this.id,
@@ -19,6 +22,7 @@ class AttestationRequest {
     required this.requestedAt,
     required this.status,
     this.reason = '',
+    this.pdfAvailable = false,
   });
   factory AttestationRequest.fromJson(Map<String, dynamic> json) =>
       AttestationRequest(
@@ -28,6 +32,7 @@ class AttestationRequest {
         requestedAt: asText(json['requestedAt']),
         status: AttestationStatus.parse(asText(json['status'])),
         reason: asText(json['reason']),
+        pdfAvailable: json['pdfAvailable'] == true,
       );
   final String id;
   final String studentName;
@@ -35,4 +40,5 @@ class AttestationRequest {
   final String requestedAt;
   final AttestationStatus status;
   final String reason;
+  final bool pdfAvailable;
 }

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/student/absences/models/absence_model.dart';
@@ -12,19 +15,14 @@ class AbsencesScreen extends StatefulWidget {
 }
 
 class _AbsencesScreenState extends State<AbsencesScreen> {
-  final _service = AbsencesService();
+  late final AbsencesService _service;
   late Future<List<Absence>> _absences;
 
   @override
   void initState() {
     super.initState();
+    _service = AbsencesService(context.read<SessionHttpClient>());
     _absences = _service.fetchAbsences();
-  }
-
-  @override
-  void dispose() {
-    _service.close();
-    super.dispose();
   }
 
   void _retry() {
@@ -50,10 +48,7 @@ class _AbsencesScreenState extends State<AbsencesScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('Impossible de charger les absences.'),
-                  TextButton(
-                    onPressed: _retry,
-                    child: const Text('Réessayer'),
-                  ),
+                  TextButton(onPressed: _retry, child: const Text('Réessayer')),
                 ],
               ),
             );
@@ -61,12 +56,12 @@ class _AbsencesScreenState extends State<AbsencesScreen> {
 
           final absences = snapshot.data ?? const <Absence>[];
           if (absences.isEmpty) {
-            return const Center(child: Text('Aucune absence ce semestre.'));
+            return const Center(child: Text('Aucune absence.'));
           }
 
           final summary = absences.length == 1
-              ? '1 absence ce semestre'
-              : '${absences.length} absences ce semestre';
+              ? '1 absence'
+              : '${absences.length} absences';
 
           return ListView(
             padding: const EdgeInsets.all(AppDimensions.space20),
@@ -78,7 +73,7 @@ class _AbsencesScreenState extends State<AbsencesScreen> {
                   child: ListTile(
                     title: Text(absence.module, style: AppTextStyles.body),
                     subtitle: Text(
-                      '${absence.date}\n'
+                      '${_formatDate(absence.date)}\n'
                       '${absence.isJustified ? 'Justifiée' : 'Non justifiée'}',
                       style: AppTextStyles.compactBody,
                     ),
@@ -89,5 +84,10 @@ class _AbsencesScreenState extends State<AbsencesScreen> {
         },
       ),
     );
+  }
+
+  String _formatDate(String date) {
+    final parsed = DateTime.tryParse(date);
+    return parsed == null ? date : DateFormat('dd/MM/yyyy').format(parsed);
   }
 }

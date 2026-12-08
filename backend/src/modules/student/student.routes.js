@@ -1,117 +1,171 @@
-import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { fileURLToPath } from 'node:url';
 
-export const studentRouter = Router();
+import { authenticate } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
+import { uploadDirectory } from '../../middleware/course-upload.js';
 
-const pdfName = 'introduction-sql.pdf';
-const pdfRoute = `/courses/${pdfName}`;
-const pdfDirectory = fileURLToPath(
-  new URL('../../../../assets/student/', import.meta.url),
-);
+const courseFilePath = /^uploads\/courses\/([a-z0-9_-]+\.pdf)$/i;
 
-studentRouter.get('/courses', (_request, response) => {
-  response.json([
-    {
-      title: 'Introduction aux bases de données',
-      module: 'Bases de données',
-      pdfPath: `/api/student${pdfRoute}`,
+function coursePdfNotFound(response) {
+  return response.status(404).json({
+    error: { code: 'STUDENT_COURSE_NOT_FOUND', message: 'Support de cours introuvable.' },
+  });
+}
+
+function coursesUnavailable(response) {
+  return response.status(503).json({
+    error: {
+      code: 'STUDENT_COURSES_UNAVAILABLE',
+      message: 'Les supports de cours sont temporairement indisponibles.',
     },
-  ]);
-});
-
-studentRouter.get(pdfRoute, (_request, response) => {
-  response.sendFile(pdfName, { root: pdfDirectory });
-});
-
-const grades = [
-  { module: 'Bases de données', score: 15 },
-  { module: 'Développement mobile', score: 16 },
-  { module: 'Réseaux informatiques', score: 12.5 },
-];
-
-const absences = [
-  {
-    module: 'Bases de données',
-    date: '12 novembre 2026',
-    isJustified: true,
-  },
-  {
-    module: 'Réseaux informatiques',
-    date: '5 novembre 2026',
-    isJustified: false,
-  },
-];
-
-const timetable = [
-  {
-    course: 'Bases de données',
-    day: 'Lundi',
-    startTime: '10 h 30',
-    endTime: '12 h 00',
-    room: 'Salle B12',
-  },
-  {
-    course: 'Développement mobile',
-    day: 'Lundi',
-    startTime: '14 h 00',
-    endTime: '15 h 30',
-    room: 'Salle A04',
-  },
-  {
-    course: 'Réseaux informatiques',
-    day: 'Mardi',
-    startTime: '09 h 00',
-    endTime: '10 h 30',
-    room: 'Salle C03',
-  },
-  {
-    course: 'Algorithmique',
-    day: 'Jeudi',
-    startTime: '11 h 00',
-    endTime: '12 h 30',
-    room: 'Salle B08',
-  },
-];
-
-studentRouter.get('/grades', (_request, response) => {
-  response.json(grades);
-});
-
-studentRouter.get('/absences', (_request, response) => {
-  response.json(absences);
-});
-
-studentRouter.get('/timetable', (_request, response) => {
-  response.json(timetable);
-});
+  });
+}
 
 const attestationTypes = new Set([
   'Attestation de scolarité',
   'Attestation de réussite',
 ]);
-const attestationRequests = [];
 
-studentRouter.get('/attestations', (_request, response) => {
-  response.json(attestationRequests);
-});
+function attestationsUnavailable(response) {
+  return response.status(503).json({
+    error: {
+      code: 'STUDENT_ATTESTATIONS_UNAVAILABLE',
+      message: 'Les attestations sont temporairement indisponibles.',
+    },
+  });
+}
 
-studentRouter.post('/attestations', (request, response) => {
-  const type = request.body?.type;
+export function createStudentRouter({ authService, repository }) {
+  const studentRouter = Router();
 
-  if (!attestationTypes.has(type)) {
-    return response.status(400).json({
-      error: 'Type d’attestation invalide.',
+  studentRouter.use(authenticate(authService));
+  studentRouter.use(authorize('etudiant'));
+
+  studentRouter.get('/courses', async (request, response) => {
+    if (!repository) return coursesUnavailable(response);
+    const courses = await repository.getCourses(request.auth.user.id_utilisateur);
+    return response.json(courses.map(({ id, title, module }) => ({
+      title,
+      module,
+      pdfPath: `/api/student/courses/${id}/pdf`,
+    })));
+  });
+
+  studentRouter.get('/courses/:id/pdf', async (request, response, next) => {
+    if (!repository) return coursesUnavailable(response);
+    const rawId = request.params.id;
+    const courseId = Number(rawId);
+    if (!/^[1-9]\d*$/.test(rawId) || courseId > 2147483647) {
+      return coursePdfNotFound(response);
+    }
+    const filePath = await repository.getCoursePdf(request.auth.user.id_utilisateur, courseId);
+    const fileName = typeof filePath === 'string' ? courseFilePath.exec(filePath)?.[1] : null;
+    if (!fileName || `uploads/courses/${fileName}` !== filePath) {
+      return coursePdfNotFound(response);
+    }
+    return response.sendFile(fileName, { root: uploadDirectory, cacheControl: false }, (error) => {
+      if (!error) return;
+      if (!response.headersSent && error.status === 404) {
+        return coursePdfNotFound(response);
+      }
+      return next(error);
     });
-  }
+  });
 
-  const attestation = {
-    id: randomUUID(),
-    type,
-    requestedAt: new Date().toISOString(),
-    status: 'pending',
-  };
+  studentRouter.get('/grades', async (request, response) => {
+    if (!repository) {
+      return response.status(503).json({
+        error: {
+          code: 'STUDENT_GRADES_UNAVAILABLE',
+          message: 'Les notes sont temporairement indisponibles.',
+        },
+      });
+    }
+    const grades = await repository.getPublishedGrades(request.auth.user.id_utilisateur);
+    return response.json(grades);
+  });
 
-  attestationRequests.unshift(attestation);
-  return response.status(201).json(attestation);
-});
+  studentRouter.get('/absences', async (request, response) => {
+    if (!repository) {
+      return response.status(503).json({
+        error: {
+          code: 'STUDENT_ABSENCES_UNAVAILABLE',
+          message: 'Les absences sont temporairement indisponibles.',
+        },
+      });
+    }
+    const absences = await repository.getAbsences(request.auth.user.id_utilisateur);
+    return response.json(absences);
+  });
+
+  studentRouter.get('/timetable', async (request, response) => {
+    if (!repository) {
+      return response.status(503).json({
+        error: {
+          code: 'STUDENT_TIMETABLE_UNAVAILABLE',
+          message: 'L’emploi du temps est temporairement indisponible.',
+        },
+      });
+    }
+    const timetable = await repository.getTimetable(request.auth.user.id_utilisateur);
+    return response.json(timetable);
+  });
+
+  studentRouter.get('/notifications', async (request, response) => {
+    if (!repository) {
+      return response.status(503).json({
+        error: {
+          code: 'STUDENT_NOTIFICATIONS_UNAVAILABLE',
+          message: 'Les notifications sont temporairement indisponibles.',
+        },
+      });
+    }
+    const notifications = await repository.getNotifications(request.auth.user.id_utilisateur);
+    return response.json(notifications);
+  });
+
+  studentRouter.get('/attestations', async (request, response) => {
+    if (!repository) return attestationsUnavailable(response);
+    const attestations = await repository.getAttestations(request.auth.user.id_utilisateur);
+    return response.json(attestations);
+  });
+
+  studentRouter.get('/attestations/:id/pdf', async (request, response) => {
+    if (!repository) return attestationsUnavailable(response);
+    const rawId = request.params.id;
+    const id = Number(rawId);
+    const pdf = /^[1-9]\d*$/.test(rawId) && id <= 2147483647
+      ? await repository.getAttestationPdf(request.auth.user.id_utilisateur, id)
+      : null;
+    if (!pdf) {
+      return response.status(404).json({
+        error: { code: 'STUDENT_ATTESTATION_NOT_FOUND', message: 'Attestation PDF introuvable.' },
+      });
+    }
+    response.attachment(`attestation-${id}.pdf`);
+    return response.send(pdf);
+  });
+
+  studentRouter.post('/attestations', async (request, response) => {
+    const type = request.body?.type;
+
+    if (!attestationTypes.has(type)) {
+      return response.status(400).json({
+        error: 'Type d’attestation invalide.',
+      });
+    }
+
+    if (!repository) return attestationsUnavailable(response);
+    const attestation = await repository.createAttestation(
+      request.auth.user.id_utilisateur, type,
+    );
+    if (!attestation) {
+      return response.status(404).json({
+        error: { code: 'STUDENT_PROFILE_NOT_FOUND', message: 'Profil étudiant introuvable.' },
+      });
+    }
+    return response.status(201).json(attestation);
+  });
+
+  return studentRouter;
+}

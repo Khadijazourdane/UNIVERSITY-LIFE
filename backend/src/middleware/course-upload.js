@@ -3,7 +3,11 @@ import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
-import { courseUploadDirectory as uploadDirectory } from '../modules/teacher/course-files.js';
+import { courseUploadDirectory } from '../modules/teacher/course-files.js';
+
+// Même dossier que celui lu et nettoyé par course-files.js (source unique).
+// Exporté sous l'ancien nom pour rester compatible avec `main`.
+export const uploadDirectory = courseUploadDirectory;
 
 // Créer automatiquement le dossier s'il n'existe pas.
 mkdirSync(uploadDirectory, { recursive: true });
