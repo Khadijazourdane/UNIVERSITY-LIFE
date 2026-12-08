@@ -3,9 +3,10 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'package:university_life/core/navigation/app_routes.dart';
+import 'package:university_life/core/notifications/push_notifications.dart';
 import 'package:university_life/features/auth/providers/auth_provider.dart';
 
-enum _AccountAction { changePassword, signOut }
+enum _AccountAction { changePassword, signOut, enablePush }
 
 /// Shared account actions around the existing role screens.
 class AuthenticatedSpace extends StatelessWidget {
@@ -17,6 +18,7 @@ class AuthenticatedSpace extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider?>();
     if (auth == null) return child;
+    final push = context.watch<PushNotifications?>();
     return Column(
       children: [
         Expanded(child: child),
@@ -58,14 +60,23 @@ class AuthenticatedSpace extends StatelessWidget {
                               context.pushNamed(AppRoutes.changePasswordName);
                             case _AccountAction.signOut:
                               auth.signOut();
+                            case _AccountAction.enablePush:
+                              _enablePush(context, push!);
                           }
                         },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
+                        itemBuilder: (_) => [
+                          if (push != null &&
+                              push.isAvailable &&
+                              !push.isRegistered)
+                            const PopupMenuItem(
+                              value: _AccountAction.enablePush,
+                              child: Text('Activer les notifications'),
+                            ),
+                          const PopupMenuItem(
                             value: _AccountAction.changePassword,
                             child: Text('Changer le mot de passe'),
                           ),
-                          PopupMenuItem(
+                          const PopupMenuItem(
                             value: _AccountAction.signOut,
                             child: Text('Se déconnecter'),
                           ),
@@ -79,6 +90,20 @@ class AuthenticatedSpace extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _enablePush(BuildContext context, PushNotifications push) async {
+    final registered = await push.requestPermission();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          registered
+              ? 'Notifications activées.'
+              : 'Notifications indisponibles.',
+        ),
+      ),
     );
   }
 }

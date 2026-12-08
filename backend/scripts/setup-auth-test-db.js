@@ -21,7 +21,9 @@ async function setup() {
   if (!isLocalPostgres(config)) {
     throw new Error('Le script requiert une configuration PostgreSQL locale dans .env.');
   }
-  const definition = await readFile(new URL('../test/fixtures/auth/schema.sql', import.meta.url), 'utf8');
+  const fixtureFiles = ['schema.sql', 'password-recovery.sql'];
+  const definitions = await Promise.all(fixtureFiles.map((file) =>
+    readFile(new URL(`../test/fixtures/auth/${file}`, import.meta.url), 'utf8')));
   const adminPool = createPool({ ...config, database: 'template1' });
   let fixturePool;
   try {
@@ -41,9 +43,11 @@ async function setup() {
       PGPASSWORD: randomBytes(32).toString('base64url'),
     };
     for (const role of AUTH_ROLES) {
-      const key = `AUTH_TEST_${role.toUpperCase()}`;
-      env[`${key}_EMAIL`] = `auth-test-${role}-${randomBytes(6).toString('hex')}@edu.uiz.ac.ma`;
-      env[`${key}_PASSWORD`] = randomBytes(24).toString('base64url');
+      for (const prefix of ['AUTH_TEST', 'AUTH_TEST_TEMPORARY']) {
+        const key = `${prefix}_${role.toUpperCase()}`;
+        env[`${key}_EMAIL`] = `auth-test-${role}-${randomBytes(6).toString('hex')}@edu.uiz.ac.ma`;
+        env[`${key}_PASSWORD`] = randomBytes(24).toString('base64url');
+      }
     }
     const credentialsFile = new URL('../.env.auth-test', import.meta.url);
     const dotenv = Object.entries(env).map(([name, value]) => `${name}=${value}`).join('\n');
@@ -69,10 +73,18 @@ async function setup() {
       await connection.query('BEGIN');
       await connection.query("SET LOCAL log_statement = 'none'");
       await connection.query("SET LOCAL log_min_error_statement = 'panic'");
-      await connection.query(definition);
+      for (const definition of definitions) await connection.query(definition);
       for (const account of fixtureAccounts(env)) {
         await connection.query(
           'INSERT INTO public.utilisateur (id_utilisateur, nom, prenom, email, mot_de_passe, role) VALUES ($1, $2, $3, $4, $5, $6)',
+          [account.id, 'Fixture', 'Auth', account.email, await passwords.hash(account.password), account.role],
+        );
+      }
+      for (const account of fixtureAccounts(env, { temporary: true })) {
+        await connection.query(
+          `INSERT INTO public.utilisateur
+             (id_utilisateur, nom, prenom, email, mot_de_passe, role, changement_mdp_requis)
+           VALUES ($1, $2, $3, $4, $5, $6, TRUE)`,
           [account.id, 'Fixture', 'Auth', account.email, await passwords.hash(account.password), account.role],
         );
       }
@@ -94,7 +106,7 @@ async function setup() {
 
 try {
   await setup();
-  console.log('Base Auth isolée, rôle applicatif et trois comptes de test prêts. Identifiants dans .env.auth-test.');
+  console.log('Base Auth isolée, rôle applicatif et six comptes de test prêts. Identifiants dans .env.auth-test.');
 } catch {
   console.error('Préparation Auth interrompue. Vérifiez le compte local, les noms réservés et la présence de .env.auth-test.');
   process.exitCode = 1;

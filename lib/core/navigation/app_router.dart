@@ -38,6 +38,12 @@ abstract final class AppRouter {
           builder: (context, state) => const ChangePasswordScreen(),
         ),
         GoRoute(
+          path: AppRoutes.resetPasswordPath,
+          builder: (context, state) => ChangePasswordScreen(
+            resetToken: state.uri.queryParameters['token'] ?? '',
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.studentPath,
           name: AppRoutes.studentName,
           builder: (context, state) =>
@@ -62,6 +68,7 @@ abstract final class AppRouter {
 
   /// Pure redirect policy, exposed so the route rules can be tested directly.
   static String? redirectFor(AuthState authState, String location) {
+    if (location == AppRoutes.resetPasswordPath) return null;
     const publicLocations = {AppRoutes.loginPath, AppRoutes.forgotPasswordPath};
     const protectedLocations = {
       AppRoutes.changePasswordPath,
@@ -71,9 +78,15 @@ abstract final class AppRouter {
     };
     const knownLocations = {'/', ...publicLocations, ...protectedLocations};
 
+    final session = authState.isAuthenticated ? authState.session : null;
+    if (session?.passwordChangeRequired == true) {
+      return location == AppRoutes.changePasswordPath
+          ? null
+          : AppRoutes.changePasswordPath;
+    }
+
     if (!knownLocations.contains(location)) return null;
 
-    final session = authState.isAuthenticated ? authState.session : null;
     if (session == null) {
       return protectedLocations.contains(location) ? AppRoutes.loginPath : null;
     }

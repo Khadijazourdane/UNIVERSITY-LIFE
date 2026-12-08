@@ -4,7 +4,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { uploadDirectory } from '../../middleware/course-upload.js';
 
-const courseFilePath = /^uploads\/courses\/([a-z0-9_-]+\.pdf)$/i;
+const courseFileName = /^[a-z0-9_-]+\.pdf$/i;
 
 function coursePdfNotFound(response) {
   return response.status(404).json({
@@ -59,8 +59,8 @@ export function createStudentRouter({ authService, repository }) {
       return coursePdfNotFound(response);
     }
     const filePath = await repository.getCoursePdf(request.auth.user.id_utilisateur, courseId);
-    const fileName = typeof filePath === 'string' ? courseFilePath.exec(filePath)?.[1] : null;
-    if (!fileName || `uploads/courses/${fileName}` !== filePath) {
+    const fileName = typeof filePath === 'string' ? filePath.replace(/^uploads\/courses\//, '') : '';
+    if (!courseFileName.test(fileName)) {
       return coursePdfNotFound(response);
     }
     return response.sendFile(fileName, { root: uploadDirectory, cacheControl: false }, (error) => {

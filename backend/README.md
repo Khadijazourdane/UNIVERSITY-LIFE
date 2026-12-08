@@ -24,6 +24,7 @@ Le serveur peut démarrer directement avec ses valeurs par défaut. Pour les per
 | `TLS_CERT_FILE` et `TLS_KEY_FILE` | Chemins du certificat et de la clé PEM pour que Node écoute directement en HTTPS. Renseigner les deux ensemble. |
 | `TRUST_PROXY_IP` | Adresse IP du proxy de confiance quand il termine TLS. Laisser vide pour une connexion directe à Node. |
 | `PGHOST` et `PGPORT` | Adresse PostgreSQL. Les valeurs par défaut sont `localhost` et `5432`. |
+| `PGSSLMODE` et `PGCHANNELBINDING` | Avec Neon, `verify-full` et éventuellement `prefer`. Le profil d’audit psql accepte `require`. Garder un profil local séparé. |
 | `PGDATABASE`, `PGUSER` et `PGPASSWORD` | Laisser les trois valeurs vides pour le mode HTTP seul. Lorsqu’une valeur est renseignée, les trois sont requises. Utiliser un rôle applicatif avec les droits convenus avec Ghizlane. |
 
 Lorsque les trois identifiants sont renseignés, le serveur initialise le pool au démarrage. Le pool ouvre une connexion à sa première utilisation.
@@ -67,11 +68,11 @@ Les tests automatisés utilisent `node:test`, un port HTTP temporaire et une con
 
 ## Authentification
 
-Le serveur normal monte les quatre routes `/api/auth` et partage un seul service Auth et un seul magasin de sessions, accessibles via `app.locals.authService`. Avec une configuration PostgreSQL complète, le service réutilise le pool du serveur. Pour l’exploitation, configurer un rôle applicatif dédié. Réserver le compte d’administration locale à la préparation des fixtures. Si les trois identifiants PostgreSQL sont absents, `GET /health` reste disponible et les quatre opérations Auth renvoient `503 AUTH_UNAVAILABLE`. Une configuration partielle continue de produire une erreur de démarrage.
+Le serveur normal monte les routes de session et de récupération sous `/api/auth`. Le service Auth accessible via `app.locals.authService` et le service de récupération partagent le pool PostgreSQL, Argon2id et le magasin de sessions. Pour l’exploitation, configurer un rôle applicatif dédié. Réserver le compte d’administration locale à la préparation des fixtures. Si les trois identifiants PostgreSQL sont absents, `GET /health` reste disponible, les opérations de session renvoient `503 AUTH_UNAVAILABLE` et celles de récupération `503 RECOVERY_UNAVAILABLE`. Une configuration partielle produit une erreur de démarrage.
 
 `createSessionStore({ ttlMs, maxSessions })` configure la durée absolue et la capacité. Les valeurs par défaut sont 8 heures et 10 000 sessions. Les jetons sont générés avec `node:crypto` et le magasin conserve leur empreinte SHA-256. Une session expirée est supprimée à la lecture. Une insertion à capacité maximale purge les entrées expirées, puis renvoie `503` si le magasin reste plein. Les sessions sont locales à un seul processus Node et sont perdues au redémarrage. Toute mise en service sur plusieurs processus nécessite un stockage partagé.
 
-Le dépôt PostgreSQL isole les requêtes dans `src/modules/auth/auth.repository.js`. Il lit `id_utilisateur`, `nom`, `prenom`, `email`, `mot_de_passe` et `role` dans `public.utilisateur`. `updatePassword({ userId, expectedHash, newHash })` utilise un `UPDATE` paramétré qui compare le hash précédent dans sa clause `WHERE`. Le dictionnaire complet est absent du dépôt. L’implémentation suit le schéma de référence communiqué pour le lot 2. Si les migrations officielles utilisent un autre schéma physique, adapter le dépôt et vérifier l’unicité des emails normalisés avant le raccordement.
+Le dépôt PostgreSQL isole les requêtes dans `src/modules/auth/auth.repository.js`. La migration officielle `002_add_changement_mdp_requis.sql` ajoute `changement_mdp_requis BOOLEAN NOT NULL DEFAULT FALSE`. L’écriture compare l’ancien hash et le booléen lus, puis enregistre le nouveau hash et remet le booléen à faux en une seule instruction. Le rôle Auth doit pouvoir lire la colonne et mettre à jour `mot_de_passe` et `changement_mdp_requis`. Une colonne absente entraîne `503 AUTH_UNAVAILABLE` à la connexion et lors de la lecture d’une session valide. Vérifier l’application des [migrations officielles](migrations/README.md) avant de déployer cette révision.
 
 ### Décisions de cette version
 
@@ -79,7 +80,7 @@ Le dépôt suit les noms de champs et les trois valeurs de rôle du schéma tran
 
 Pour créer un compte via le futur module Admin, instancier une fois `await createArgon2PasswordService()` depuis `auth.password.js` et appeler `await passwords.hash(motDePasse)` avant l’enregistrement. Utiliser `normalizeAcademicEmail(email)` depuis `auth.validation.js` pour normaliser l’adresse avant l’écriture. Cette fonction retire les espaces aux extrémités, passe l’adresse entière en minuscules et impose le domaine exact `edu.uiz.ac.ma`. Le dépôt effectue la recherche sur l’adresse canonique. Si des adresses historiques existent, vérifier les doublons de casse avant de les normaliser.
 
-Le hachage asynchrone utilise Argon2id version 19, 19 Mio de mémoire, deux itérations et un degré de parallélisme. Un hash de comparaison généré au démarrage sert pour les comptes absents et les hashes incompatibles. Le format accepté correspond aux paramètres émis par cette version. Les nouveaux mots de passe comptent entre 8 et 256 points de code Unicode. Les mots de passe saisis sont traités tels quels. Le changement est facultatif et le nouveau mot de passe doit différer de l’actuel. Les réponses et journaux applicatifs excluent mots de passe, hashes et diagnostics SQL bruts. Garder la journalisation des paramètres sensibles désactivée côté PostgreSQL.
+Le hachage asynchrone utilise Argon2id version 19, 19 Mio de mémoire, deux itérations et un degré de parallélisme. Un hash de comparaison généré au démarrage sert pour les comptes absents et les hashes incompatibles. Le format accepté correspond aux paramètres émis par cette version. Les nouveaux mots de passe comptent entre 8 et 256 points de code Unicode. Les mots de passe saisis sont traités tels quels. Un compte temporaire doit changer son mot de passe avant d’accéder aux routes authentifiées. Le nouveau mot de passe du formulaire de changement doit différer de l’actuel. Les réponses et journaux applicatifs excluent mots de passe, hashes et diagnostics SQL bruts. Garder la journalisation des paramètres sensibles désactivée côté PostgreSQL.
 
 ### Contrats HTTP
 
@@ -91,8 +92,12 @@ Les réponses Auth portent `Cache-Control: no-store`. Les `POST` requièrent l�
 | `GET /api/auth/me` | Bearer Android ou cookie Web | `200` avec `user` et `expiresAt`. |
 | `POST /api/auth/change-password` | Session valide et `{"currentPassword":"…","newPassword":"…"}` | `204`. Toutes les sessions du compte sont révoquées et le cookie Web est effacé. |
 | `POST /api/auth/logout` | Session présentée, sans corps | `204`, y compris si la session est déjà absente. Seule la session présentée est révoquée. |
+| `POST /api/auth/password-recovery/request` | `{"email":"…"}` | `202` et message neutre. |
+| `POST /api/auth/password-recovery/reset` | `{"token":"…","newPassword":"…"}` | `204` et révocation des sessions du compte, ou `400 INVALID_RESET_TOKEN`. |
 
 `user` contient `id_utilisateur`, `nom`, `prenom`, `email` et `role`. Les valeurs SQL et JSON `etudiant`, `professeur` et `admin` correspondent respectivement à `UserRole.student`, `UserRole.teacher` et `UserRole.administrator` dans Flutter.
+
+Pour une session temporaire, `login` et `me` ajoutent `passwordChangeRequired: true` à la racine. Les routes métier qui utilisent `authenticate` répondent `403 PASSWORD_CHANGE_REQUIRED`. Consulter le [rapport du Lot 2](../docs/finalisation-auth.md#ef-06--récupération-par-lien) pour la configuration SMTP, les limites et les essais de récupération.
 
 Les erreurs ont la forme `{"error":{"code":"SESSION_INVALID","message":"Session absente ou invalide."}}`. `400` signale une requête ou un transport invalide. `401` signale des identifiants incorrects ou une session invalide. `403` couvre `ROLE_FORBIDDEN`, `ORIGIN_FORBIDDEN` et `HTTPS_REQUIRED`. `409 PASSWORD_UPDATE_CONFLICT` signale une mise à jour concurrente. `413` et `415` couvrent la taille ou le format du corps. `422` indique un mauvais mot de passe actuel ou un nouveau mot de passe hors politique. `429` inclut `Retry-After`. `500 INTERNAL_ERROR` signale un défaut interne et `503 AUTH_UNAVAILABLE` indique un stockage indisponible ou une capacité de sessions atteinte.
 
@@ -131,7 +136,9 @@ Pour le Web, fournir l’origine HTTPS dans `AUTH_WEB_ORIGINS`. Les `POST` envoi
 
 ### Tests PostgreSQL isolés
 
-Depuis `backend/`, après autorisation de créer la base et le rôle, utiliser un administrateur PostgreSQL local dans `.env` pour la préparation. Le script s’adresse à `template1` pour les opérations de création et installe la fixture dans `university_life_auth_test`. Il refuse les noms déjà utilisés et écrit les identifiants générés dans `.env.auth-test`, ignoré par Git. La fixture utilise uniquement `public.utilisateur`. Le rôle `university_life_auth_test_app` reçoit la lecture de cette table et la mise à jour de `mot_de_passe`.
+Les commandes de peuplement nécessitent `SEED_PASSWORD` avec au moins douze caractères et une cible PostgreSQL locale. Le [guide Neon](../docs/postgresql-neon.md) décrit l’audit distant en lecture seule. Utiliser un rôle applicatif validé pour Express et des comptes fictifs autorisés pour la démonstration.
+
+Depuis `backend/`, après autorisation de créer la base et le rôle, utiliser un administrateur PostgreSQL dans un cluster local jetable configuré dans `.env`. Le script s’adresse à `template1` pour les opérations de création et installe la fixture dans `university_life_auth_test`. Il refuse les noms déjà utilisés et écrit les identifiants générés dans `.env.auth-test`, ignoré par Git. Il crée trois comptes ordinaires et trois comptes temporaires, un de chaque type par rôle. Le rôle `university_life_auth_test_app` reçoit la lecture de `public.utilisateur` et la mise à jour de `mot_de_passe` et de `changement_mdp_requis`. Pour une fixture antérieure à EF-05, utiliser un nouveau cluster ou suivre la procédure de nettoyage ci-dessous avec la base de test.
 
 ```powershell
 npm test
@@ -139,7 +146,7 @@ npm run db:auth-test:setup
 npm run test:auth:postgres
 ```
 
-Une fois la fixture créée, relancer seulement `npm run test:auth:postgres`. La suite utilise le vrai serveur et le vrai rôle applicatif, vérifie les trois rôles et restaure le hash de test après chaque modification. Par défaut elle simule une terminaison TLS sur la boucle locale. Pour l’exécuter en HTTPS direct, fournir `TLS_CERT_FILE` et `TLS_KEY_FILE` au processus de test avec un certificat local couvrant `127.0.0.1`. Pour un essai manuel sur cette base, lancer `node --env-file=.env.auth-test src/server.js` après avoir configuré HTTPS. Les variables PostgreSQL déjà présentes dans le terminal ont priorité sur le fichier. Vérifier la configuration du terminal avant le lancement.
+Une fois la fixture créée, relancer seulement `npm run test:auth:postgres`. La suite utilise le vrai serveur et le vrai rôle applicatif. Elle restaure les hashes et les états des comptes modifiés. Par défaut elle simule une terminaison TLS sur la boucle locale. Pour l’exécuter en HTTPS direct, fournir `TLS_CERT_FILE` et `TLS_KEY_FILE` au processus de test avec un certificat local couvrant `127.0.0.1`. Pour un essai manuel sur cette base, lancer `node --env-file=.env.auth-test src/server.js` après avoir configuré HTTPS. Les comptes temporaires figurent sous `AUTH_TEST_TEMPORARY_*` et un changement manuel réussi modifie la fixture. Les variables PostgreSQL déjà présentes dans le terminal ont priorité sur le fichier. Vérifier la configuration du terminal avant le lancement.
 
 Pour nettoyer après autorisation, arrêter les processus utilisant la fixture et se connecter au serveur local en tant qu’administrateur via `template1`. Exécuter les deux commandes suivantes, puis supprimer uniquement `backend/.env.auth-test`. La fixture est en dehors des migrations officielles.
 

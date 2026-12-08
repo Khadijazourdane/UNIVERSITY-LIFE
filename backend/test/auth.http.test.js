@@ -62,9 +62,11 @@ async function fixture(t, { rateLimits, trustProxy = true } = {}) {
   const repository = {
     async findByEmail(email) { return email === account.email ? { ...account } : null; },
     async findById(id) { return id === account.id_utilisateur ? { ...account } : null; },
-    async updatePassword({ userId, expectedHash, newHash }) {
-      if (userId !== account.id_utilisateur || account.mot_de_passe !== expectedHash) return false;
+    async updatePassword({ userId, expectedHash, newHash, expectedPasswordChangeRequired = false }) {
+      if (userId !== account.id_utilisateur || account.mot_de_passe !== expectedHash
+          || (account.passwordChangeRequired === true) !== expectedPasswordChangeRequired) return false;
       account.mot_de_passe = newHash;
+      account.passwordChangeRequired = false;
       return true;
     },
   };
@@ -79,13 +81,15 @@ async function fixture(t, { rateLimits, trustProxy = true } = {}) {
   app.use('/api/auth', createAuthRouter({ authService, webOrigins: [origin], rateLimits }));
   app.get('/protected-test/admin', sessionCookies, authenticate(authService), authorize('admin'),
     (request, response) => response.json({ role: request.auth.user.role }));
+  app.get('/protected-test/student', sessionCookies, authenticate(authService), authorize('etudiant'),
+    (request, response) => response.json({ role: request.auth.user.role }));
   app.use(authErrorHandler);
 
   const call = await connect(t, app);
   const post = (path, options) => call(`/api/auth/${path}`, { method: 'POST', ...options });
   const login = (headers = nativeHeaders, body = credentials) => post('login', { headers, body });
   const me = (headers) => call('/api/auth/me', { headers });
-  return { call, post, login, me, account, repository };
+  return { call, post, login, me, account, repository, authService };
 }
 
 function assertError(result, status, code) {
@@ -110,6 +114,66 @@ test('login Bearer et me exposent uniquement les champs publics et la durée att
   assert.equal(profile.status, 200);
   assert.deepEqual(profile.json, { user, expiresAt });
   assert.equal(profile.headers['cache-control'], 'no-store');
+});
+
+for (const [role, businessPath] of [
+  ['etudiant', '/protected-test/student'],
+  ['professeur', '/api/teacher/modules'],
+  ['admin', '/api/admin/filieres'],
+]) {
+  test(`un compte temporaire ${role} doit changer son mot de passe avant le métier`, async (t) => {
+    const { call, post, login, me, account, authService } = await fixture(t);
+    account.role = role;
+    account.passwordChangeRequired = true;
+    const business = role === 'etudiant' ? call : await connect(t, createApp({
+      authService, trustProxyIp: '127.0.0.1',
+      teacherRepository: { findTeacherId: async () => 1, getModules: async () => [] },
+      adminRepository: { getFilieres: async () => [] },
+    }));
+
+    const initial = await login();
+    assert.equal(initial.status, 200);
+    assert.equal(initial.json.passwordChangeRequired, true);
+    const token = initial.json.accessToken;
+    const headers = { ...nativeHeaders, ...bearer(token) };
+    const restored = await me(headers);
+    assert.equal(restored.status, 200);
+    assert.equal(restored.json.passwordChangeRequired, true);
+    assertError(await business(businessPath, { headers }), 403, 'PASSWORD_CHANGE_REQUIRED');
+
+    const otherSession = await login();
+    const newPassword = 'mot-de-passe-valide';
+    const change = (body) => post('change-password', { headers, body });
+    assertError(await change({ currentPassword: 'incorrect', newPassword }), 422, 'CURRENT_PASSWORD_INVALID');
+    assertError(await change({ currentPassword: credentials.password, newPassword: 'court' }), 422, 'PASSWORD_POLICY');
+    assertError(await change({ currentPassword: credentials.password, newPassword: credentials.password }), 422, 'PASSWORD_POLICY');
+    assert.equal(account.passwordChangeRequired, true);
+
+    assert.equal((await change({ currentPassword: credentials.password, newPassword })).status, 204);
+    assert.equal(account.passwordChangeRequired, false);
+    assert.equal(account.mot_de_passe, `hash:${newPassword}`);
+    assertError(await me(headers), 401, 'SESSION_INVALID');
+    assertError(await me(bearer(otherSession.json.accessToken)), 401, 'SESSION_INVALID');
+    const normal = await login(nativeHeaders, { ...credentials, password: newPassword });
+    assert.equal(normal.status, 200);
+    assert.equal(Object.hasOwn(normal.json, 'passwordChangeRequired'), false);
+    const reopened = await business(businessPath, { headers: bearer(normal.json.accessToken) });
+    assert.equal(reopened.status, 200);
+  });
+}
+
+test('une session Web temporaire peut se restaurer et se déconnecter', async (t) => {
+  const { login, me, post, account } = await fixture(t);
+  account.passwordChangeRequired = true;
+  const initial = await login(webHeaders);
+  assert.equal(initial.status, 200);
+  assert.equal(initial.json.passwordChangeRequired, true);
+  assert.equal(Object.hasOwn(initial.json, 'accessToken'), false);
+  const [cookie] = initial.headers['set-cookie'][0].split(';');
+  const headers = { ...webHeaders, Cookie: cookie };
+  assert.equal((await me(headers)).json.passwordChangeRequired, true);
+  assert.equal((await post('logout', { headers })).status, 204);
+  assertError(await me(headers), 401, 'SESSION_INVALID');
 });
 
 test('le login rend indiscernables compte absent, mot de passe erroné et rôle inconnu', async (t) => {

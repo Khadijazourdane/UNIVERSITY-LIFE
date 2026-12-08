@@ -8,6 +8,7 @@ abstract final class AppRoutes {
 
   static const String changePasswordPath = '/change-password';
   static const String changePasswordName = 'change-password';
+  static const String resetPasswordPath = '/reset-password';
 
   static const String studentPath = '/student';
   static const String studentName = 'student';

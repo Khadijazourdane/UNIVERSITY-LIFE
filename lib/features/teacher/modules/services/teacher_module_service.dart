@@ -1,15 +1,17 @@
+import 'package:university_life/core/network/session_http_client.dart';
 import '../models/teacher_module_model.dart';
 import '../../services/teacher_api_helper.dart';
 
 class TeacherModuleService {
-  final TeacherApiHelper _api = TeacherApiHelper();
+  TeacherModuleService(this._http);
+
+  final SessionHttpClient _http;
+  final TeacherApiHelper _json = const TeacherApiHelper();
 
   Future<List<TeacherModule>> fetchModules() async {
-    final response = await _api.client.dio.get(
-      '/api/teacher/modules',
-    );
+    final data = await _http.get<dynamic>('/api/teacher/modules');
 
-    final rows = _api.list(response.data);
+    final rows = _json.list(data);
 
     final modules = <String, TeacherModule>{};
 
@@ -24,7 +26,7 @@ class TeacherModuleService {
         modules[id] = TeacherModule(
           id: id,
           name: item['intitule'].toString(),
-          code: id,
+          code: item['code']?.toString() ?? id,
           groups: [],
           assignmentIdsByGroup: {},
         );

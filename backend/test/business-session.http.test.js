@@ -85,8 +85,9 @@ async function start(t, { withStudentRepository = true, withCoursePdfs = false, 
       const file = join(uploadDirectory, name);
       await copyFile(sample, file);
       t.after(() => unlink(file));
-      course.filePath = `uploads/courses/${name}`;
-      storedCoursePaths.push(course.filePath);
+      const legacyPath = `uploads/courses/${name}`;
+      course.filePath = course.id === 1 ? legacyPath : name;
+      storedCoursePaths.push(legacyPath);
     }
     courses.push({
       id: 3, group: 10, title: 'Support mal configuré', module: 'Algorithmique',

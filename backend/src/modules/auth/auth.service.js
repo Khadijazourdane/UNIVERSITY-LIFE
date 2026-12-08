@@ -3,8 +3,19 @@ import { AuthRepositoryUnavailableError, requireAuthRepository } from './auth.re
 import { fingerprint } from './auth.session-store.js';
 import { isAuthRole, validateLogin, validatePasswordChange } from './auth.validation.js';
 
-function publicUser({ id_utilisateur, nom, prenom, email, role }) {
-  return { id_utilisateur, nom, prenom, email, role };
+function passwordChangeRequired({ passwordChangeRequired = false }) {
+  if (typeof passwordChangeRequired !== 'boolean') {
+    throw new AuthError('AUTH_UNAVAILABLE');
+  }
+  return passwordChangeRequired;
+}
+
+function sessionIdentity(account) {
+  const { id_utilisateur, nom, prenom, email, role } = account;
+  return {
+    user: { id_utilisateur, nom, prenom, email, role },
+    ...(passwordChangeRequired(account) ? { passwordChangeRequired: true } : {}),
+  };
 }
 
 async function runRepository(operation) {
@@ -34,13 +45,14 @@ export function createAuthService({ repository, passwords, sessions }) {
       throw new AuthError('INVALID_CREDENTIALS');
     }
 
+    const identity = sessionIdentity(latest);
     const issued = sessions.issue({
       userId: latest.id_utilisateur,
       role: latest.role,
       passwordFingerprint: fingerprint(latest.mot_de_passe),
     }, previousToken);
 
-    return { user: publicUser(latest), ...issued };
+    return { ...identity, ...issued };
   }
 
   async function resolveSession(token) {
@@ -64,12 +76,13 @@ export function createAuthService({ repository, passwords, sessions }) {
 
   async function me(token) {
     const { account, session } = await resolveSession(token);
-    return { user: publicUser(account), expiresAt: session.expiresAt };
+    return { ...sessionIdentity(account), expiresAt: session.expiresAt };
   }
 
   async function changePassword(token, input) {
     const { currentPassword, newPassword } = validatePasswordChange(input);
     const { account, session } = await resolveSession(token);
+    const required = passwordChangeRequired(account);
     const valid = await passwords.verify(currentPassword, account.mot_de_passe);
     if (!valid) {
       throw new AuthError('CURRENT_PASSWORD_INVALID');
@@ -84,6 +97,7 @@ export function createAuthService({ repository, passwords, sessions }) {
       userId: account.id_utilisateur,
       expectedHash: account.mot_de_passe,
       newHash,
+      ...(required ? { expectedPasswordChangeRequired: true } : {}),
     }));
     if (!updated) {
       throw new AuthError('PASSWORD_UPDATE_CONFLICT');
@@ -96,5 +110,5 @@ export function createAuthService({ repository, passwords, sessions }) {
     sessions.revoke(token);
   }
 
-  return { login, me, changePassword, logout };
+  return { login, me, changePassword, logout, isSessionActive: (token) => Boolean(sessions.get(token)) };
 }

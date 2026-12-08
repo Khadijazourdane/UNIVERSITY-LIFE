@@ -176,3 +176,21 @@ test('une configuration PostgreSQL complète prépare un pool sans connexion', a
     await pool.end();
   }
 });
+
+test('un profil Neon doit vérifier TLS et Express utilise le rôle applicatif', () => {
+  const env = {
+    PGHOST: 'db-integration.neon.tech',
+    PGDATABASE: 'fixture',
+    PGUSER: 'university_life_app',
+    PGPASSWORD: 'fixture-only',
+  };
+  assert.throws(() => loadConfig(env), /verify-full/);
+  assert.throws(() => loadConfig({ ...env, PGSSLMODE: 'disable' }), /verify-full/);
+  assert.throws(() => loadConfig({ ...env, PGSSLMODE: 'no-verify' }), /PGSSLMODE/);
+  const secure = { ...env, PGSSLMODE: 'verify-full' };
+  assert.deepEqual(loadConfig(secure).postgres.ssl, { rejectUnauthorized: true });
+  const withBinding = loadConfig({ ...secure, PGCHANNELBINDING: 'prefer' }).postgres;
+  assert.equal(withBinding.enableChannelBinding, true);
+  assert.throws(() => loadConfig({ ...secure, PGCHANNELBINDING: 'require' }), /psql/);
+  assert.throws(() => loadConfig({ ...secure, PGUSER: 'neondb_owner' }), /rôle applicatif/);
+});
