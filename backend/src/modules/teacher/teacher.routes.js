@@ -5,10 +5,11 @@ import { createTeacherController } from './teacher.controller.js';
 import { createTeacherService } from './teacher.service.js';
 import { uploadCoursePdf } from '../../middleware/course-upload.js';
 
-export function createTeacherRouter({ authService, repository, fileLinks }) {
+export function createTeacherRouter({ authService, repository, fileLinks, courseStorage }) {
   const router = Router();
   const controller = createTeacherController(
     createTeacherService(repository, { fileLinks }),
+    courseStorage,
   );
 
   router.use(authenticate(authService));

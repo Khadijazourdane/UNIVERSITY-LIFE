@@ -35,7 +35,7 @@ function attestationsUnavailable(response) {
   });
 }
 
-export function createStudentRouter({ authService, repository }) {
+export function createStudentRouter({ authService, repository, courseStorage }) {
   const studentRouter = Router();
 
   studentRouter.use(authenticate(authService));
@@ -62,6 +62,14 @@ export function createStudentRouter({ authService, repository }) {
     const fileName = typeof filePath === 'string' ? filePath.replace(/^uploads\/courses\//, '') : '';
     if (!courseFileName.test(fileName)) {
       return coursePdfNotFound(response);
+    }
+    if (courseStorage) {
+      try {
+        return await courseStorage.view(request, response, fileName);
+      } catch (error) {
+        if (error.message === 'COURSE_NOT_FOUND') return coursePdfNotFound(response);
+        throw error;
+      }
     }
     return response.sendFile(fileName, { root: uploadDirectory, cacheControl: false }, (error) => {
       if (!error) return;

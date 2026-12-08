@@ -1,10 +1,10 @@
 import { Router } from 'express';
 
-import { resolveCourseFile } from '../teacher/course-files.js';
+import { resolveCourseFile, storedCourseName } from '../teacher/course-files.js';
 
 // Route PUBLIQUE protégée par la signature du lien : le contrôle des droits
 // a eu lieu quand le lien a été demandé.
-export function createFilesRouter({ repository, links }) {
+export function createFilesRouter({ repository, links, courseStorage }) {
   const router = Router();
 
   router.get('/courses/:courseId', async (req, res) => {
@@ -25,6 +25,7 @@ export function createFilesRouter({ repository, links }) {
     res.set('Cache-Control', 'private, no-store');
     res.type('application/pdf');
     res.set('Content-Disposition', `inline; filename="cours-${courseId}.pdf"`);
+    if (courseStorage) return courseStorage.view(req, res, storedCourseName(course.fichier_pdf));
 
     await new Promise((resolve, reject) => {
       res.sendFile(filePath, (error) => {

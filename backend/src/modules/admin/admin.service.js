@@ -1,3 +1,7 @@
+import {
+  normalizeAcademicEmail,
+  hasPasswordLength,
+} from '../auth/auth.validation.js';
 // Validation des données de l'espace administrateur, puis appel du dépôt.
 // Les erreurs sont des `Error` dont le message est un code (voir error-handler.js).
 
@@ -87,8 +91,70 @@ function checkAffectation(body = {}) {
   if (!teacherId || !moduleId || !groupId) throw new Error('INVALID_ASSIGNMENT');
   return { teacherId, moduleId, groupId };
 }
+function checkAccount(body, role, creating = true) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new Error('INVALID_ACCOUNT');
+  }
 
-export function createAdminService(repository) {
+  const firstName = toText(body.firstName, 60);
+  const lastName = toText(body.lastName, 60);
+
+  if (!firstName || !lastName) {
+    throw new Error('INVALID_ACCOUNT');
+  }
+
+  const email = normalizeAcademicEmail(body.email);
+
+  const account = {
+    firstName,
+    lastName,
+    email,
+  };
+
+  if (creating) {
+    if (!hasPasswordLength(body.password, 8)) {
+      throw new Error('INVALID_ACCOUNT_PASSWORD');
+    }
+
+    account.password = body.password;
+  } else if (Object.hasOwn(body, 'password')) {
+    throw new Error('INVALID_ACCOUNT');
+  }
+
+  if (role === 'etudiant') {
+    const raw = body.groupId;
+
+    account.groupId =
+      raw === null || raw === undefined || raw === ''
+        ? null
+        : toId(raw);
+
+    if (
+      raw !== null &&
+      raw !== undefined &&
+      raw !== '' &&
+      account.groupId === null
+    ) {
+      throw new Error('INVALID_GROUPE');
+    }
+  }
+
+  if (role === 'professeur') {
+    const speciality = body.speciality ?? '';
+
+    if (
+      typeof speciality !== 'string' ||
+      speciality.trim().length > 100
+    ) {
+      throw new Error('INVALID_ACCOUNT');
+    }
+
+    account.speciality = speciality.trim();
+  }
+
+  return account;
+}
+export function createAdminService(repository, passwords) {
   return {
     // Filières
     getFilieres: () => repository.getFilieres(),
@@ -150,6 +216,40 @@ export function createAdminService(repository) {
     },
     async deleteAffectation(id) {
       found(await repository.deleteAffectation(requireId(id)));
+    },
+
+    async createStudent(body) {
+      const account = checkAccount(body, 'etudiant');
+      const passwordHash = await passwords.hash(account.password);
+
+      delete account.password;
+
+      return repository.createAccount({
+        ...account,
+        role: 'etudiant',
+        passwordHash,
+      });
+    },
+
+    async createTeacher(body) {
+      const account = checkAccount(body, 'professeur');
+      const passwordHash = await passwords.hash(account.password);
+
+      delete account.password;
+
+      return repository.createAccount({
+        ...account,
+        role: 'professeur',
+        passwordHash,
+      });
+    },
+    async updateStudent(id, body) {
+      const role = 'etudiant';
+      return found(await repository.updateAccount(requireId(id), { ...checkAccount(body, role, false), role }));
+    },
+    async updateTeacher(id, body) {
+      const role = 'professeur';
+      return found(await repository.updateAccount(requireId(id), { ...checkAccount(body, role, false), role }));
     },
 
     // Listes pour les écrans d'affectation

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
@@ -12,6 +13,7 @@ import 'package:university_life/features/admin/groupes/screens/groupes_screen.da
 import 'package:university_life/features/admin/modules/screens/modules_screen.dart';
 import 'package:university_life/features/admin/notifications/screens/notifications_admin_screens.dart';
 import 'package:university_life/features/admin/professeurs/screens/professeurs_screen.dart';
+import 'package:university_life/features/admin/services/admin_api.dart';
 import 'package:university_life/features/admin/seances/screens/seances_screen.dart';
 import 'package:university_life/features/admin/semestres/screens/semestres_screen.dart';
 import 'package:university_life/features/auth/providers/auth_provider.dart';
@@ -124,6 +126,11 @@ class AdminDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Toutes les pages admin s'ouvrent depuis cet écran : on branche ici le
+    // client de session commun avant qu'elles chargent leurs données.
+    if (context.read<SessionHttpClient?>() case final client?) {
+      AdminApi.shared.attach(client);
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Espace administrateur'),

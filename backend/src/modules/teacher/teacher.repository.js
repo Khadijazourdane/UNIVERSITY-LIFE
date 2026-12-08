@@ -1,4 +1,4 @@
-export function createTeacherRepository(pool) {
+export function createTeacherRepository(pool, businessNotifications) {
   return {
     async findTeacherId(userId) {
       const result = await pool.query(
@@ -271,34 +271,41 @@ export function createTeacherRepository(pool) {
     // pour les étudiants des groupes du professeur. Retourne le nombre de
     // notes nouvellement publiées.
     async publishGrades(teacherId, moduleId, type = null) {
-      const assignment = await pool.query(
-        `SELECT 1 FROM affectation
-         WHERE id_professeur = $1 AND id_module = $2
-         LIMIT 1`,
-        [teacherId, moduleId],
-      );
-
-      if (!assignment.rowCount) {
-        throw new Error('MODULE_NOT_ASSIGNED');
-      }
-
-      const result = await pool.query(
-        `UPDATE note n
-         SET publiee = TRUE
-         WHERE n.id_module = $2
-           AND n.publiee = FALSE
-           AND ($3::text IS NULL OR n.type_evaluation = $3)
-           AND n.id_etudiant IN (
-             SELECT e.id_etudiant
-             FROM affectation a
-             JOIN etudiant e ON e.id_groupe = a.id_groupe
-             WHERE a.id_professeur = $1
-               AND a.id_module = $2
-           )`,
-        [teacherId, moduleId, type],
-      );
-
-      return result.rowCount;
+      const { value } = await businessNotifications.commit(async (client) => {
+        const assignment = await client.query(
+          `SELECT 1 FROM affectation
+           WHERE id_professeur = $1 AND id_module = $2
+           LIMIT 1`,
+          [teacherId, moduleId],
+        );
+        if (!assignment.rowCount) throw new Error('MODULE_NOT_ASSIGNED');
+        const { rows } = await client.query(
+          `UPDATE note n
+           SET publiee = TRUE
+           WHERE n.id_module = $2
+             AND n.publiee = FALSE
+             AND ($3::text IS NULL OR n.type_evaluation = $3)
+             AND n.id_etudiant IN (
+               SELECT e.id_etudiant
+               FROM affectation a
+               JOIN etudiant e ON e.id_groupe = a.id_groupe
+               WHERE a.id_professeur = $1
+                 AND a.id_module = $2
+             )
+           RETURNING (SELECT id_utilisateur FROM etudiant WHERE id_etudiant = n.id_etudiant)
+             AS id_utilisateur`,
+          [teacherId, moduleId, type],
+        );
+        return {
+          value: rows.length,
+          notification: rows.length === 0 ? null : {
+            title: 'Notes publiées',
+            message: 'De nouvelles notes sont disponibles dans votre espace étudiant.',
+            audience: { userIds: rows.map((row) => row.id_utilisateur) },
+          },
+        };
+      });
+      return value;
     },
 
     // Séances du module pour les groupes du professeur. Date et heures sont
@@ -448,18 +455,29 @@ export function createTeacherRepository(pool) {
     },
 
     async publishCourse(teacherId, assignmentId, title, filePath) {
-      const result = await pool.query(
-        `INSERT INTO cours
-          (id_affectation, titre, fichier_pdf, date_publication)
-         SELECT id_affectation, $3, $4, CURRENT_TIMESTAMP
-         FROM affectation
-         WHERE id_affectation = $1
-           AND id_professeur = $2
-         RETURNING *`,
-        [assignmentId, teacherId, title, filePath],
-      );
-
-      return result.rows[0] ?? null;
+      const { value } = await businessNotifications.commit(async (client) => {
+        const { rows: [course] } = await client.query(
+          `INSERT INTO cours
+            (id_affectation, titre, fichier_pdf, date_publication)
+           SELECT id_affectation, $3, $4, CURRENT_TIMESTAMP
+           FROM affectation
+           WHERE id_affectation = $1 AND id_professeur = $2
+           RETURNING *,
+             (SELECT id_groupe FROM affectation WHERE id_affectation = $1) AS "notificationGroup"`,
+          [assignmentId, teacherId, title, filePath],
+        );
+        if (!course) return { value: null };
+        const { notificationGroup, ...publishedCourse } = course;
+        return {
+          value: publishedCourse,
+          notification: {
+            title: 'Nouveau support de cours',
+            message: 'Un support de cours est disponible dans votre espace étudiant.',
+            audience: { groupId: notificationGroup },
+          },
+        };
+      });
+      return value;
     },
 
     // Fichier PDF d'un cours, uniquement si le cours appartient au professeur.

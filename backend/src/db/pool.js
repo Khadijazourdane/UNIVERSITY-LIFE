@@ -4,7 +4,8 @@ export function createPool(config) {
   const pool = new Pool({
     ...config,
     max: 10,
-    connectionTimeoutMillis: 3000,
+
+    connectionTimeoutMillis: 10000,
     idleTimeoutMillis: 10000,
     statement_timeout: 5000,
     query_timeout: 6000,

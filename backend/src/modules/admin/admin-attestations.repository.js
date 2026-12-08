@@ -1,4 +1,4 @@
-export function createAdminAttestationsRepository(pool) {
+export function createAdminAttestationsRepository(pool, businessNotifications) {
   return {
     async list() {
       const { rows } = await pool.query(
@@ -16,14 +16,27 @@ export function createAdminAttestationsRepository(pool) {
     },
 
     async publish(requestId, pdf) {
-      const { rowCount } = await pool.query(
-        `UPDATE demande_attestation
-         SET statut = 'accepted', document_pdf = $2, motif_refus = NULL
-         WHERE id_demande = $1 AND statut IN ('pending', 'accepted')
-           AND document_pdf IS NULL`,
-        [requestId, pdf.toString('base64')],
-      );
-      return rowCount === 1;
+      const { value } = await businessNotifications.commit(async (client) => {
+        const { rows: [student] } = await client.query(
+          `UPDATE demande_attestation d
+           SET statut = 'accepted', document_pdf = $2, motif_refus = NULL
+           FROM etudiant e
+           WHERE d.id_demande = $1 AND e.id_etudiant = d.id_etudiant
+             AND d.statut IN ('pending', 'accepted') AND d.document_pdf IS NULL
+           RETURNING e.id_utilisateur`,
+          [requestId, pdf.toString('base64')],
+        );
+        if (!student) return { value: false };
+        return {
+          value: true,
+          notification: {
+            title: 'Attestation disponible',
+            message: 'Une attestation est disponible dans votre espace étudiant.',
+            audience: { userIds: [student.id_utilisateur] },
+          },
+        };
+      });
+      return value;
     },
 
     async refuse(requestId, reason) {

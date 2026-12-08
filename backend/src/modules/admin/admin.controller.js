@@ -74,7 +74,18 @@ export function createAdminController(service) {
       await service.deleteAffectation(req.params.id);
       res.status(204).end();
     },
-
+    async createStudent(req, res) {
+      res.status(201).json(await service.createStudent(req.body));
+    },
+    async createTeacher(req, res) {
+      res.status(201).json(await service.createTeacher(req.body));
+    },
+    async updateStudent(req, res) {
+      res.json(await service.updateStudent(req.params.id, req.body));
+    },
+    async updateTeacher(req, res) {
+      res.json(await service.updateTeacher(req.params.id, req.body));
+    },
     // Listes pour les écrans d'affectation
     async professeurs(req, res) {
       res.json(await service.getProfesseurs());

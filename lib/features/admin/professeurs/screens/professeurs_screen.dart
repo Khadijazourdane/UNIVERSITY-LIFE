@@ -3,23 +3,16 @@ import 'package:university_life/features/admin/professeurs/models/teacher_model.
 import 'package:university_life/features/admin/professeurs/services/teacher_service.dart';
 import 'package:university_life/features/admin/widgets/admin_dialogs.dart';
 import 'package:university_life/features/admin/widgets/admin_list_view.dart';
+import 'package:university_life/features/auth/validators/university_email_validator.dart';
 
 class ProfesseursScreen extends StatelessWidget {
   const ProfesseursScreen({super.key});
 
-  static String? _validateEmail(String value) {
-    final atIndex = value.indexOf('@');
-    if (atIndex <= 0 || atIndex == value.length - 1) {
-      return 'Veuillez saisir une adresse email valide.';
-    }
-    return null;
-  }
-
   Future<bool> _openForm(
-      BuildContext context,
-      TeacherService service, {
-        Teacher? teacher,
-      }) async {
+    BuildContext context,
+    TeacherService service, {
+    Teacher? teacher,
+  }) async {
     final values = await showAdminFormDialog(
       context,
       title: teacher == null ? 'Nouveau professeur' : 'Modifier le professeur',
@@ -39,7 +32,7 @@ class ProfesseursScreen extends StatelessWidget {
           label: 'Adresse email',
           type: AdminFieldType.email,
           initialValue: teacher?.email,
-          validator: _validateEmail,
+          validator: UniversityEmailValidator.validate,
         ),
         AdminField(
           key: 'speciality',
@@ -85,7 +78,6 @@ class ProfesseursScreen extends StatelessWidget {
         onCreate: (context) => _openForm(context, service),
         onEdit: (context, teacher) =>
             _openForm(context, service, teacher: teacher),
-        onDelete: (teacher) => service.delete(teacher.id),
       ),
     );
   }

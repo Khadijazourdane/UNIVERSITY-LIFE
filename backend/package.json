@@ -15,6 +15,7 @@
     "db:auth-test:setup": "node --env-file=.env scripts/setup-auth-test-db.js",
     "test:auth:postgres": "node --env-file=.env.auth-test --test --test-concurrency=1 integration/auth.postgres.js integration/password-recovery.postgres.js",
     "test:push:postgres": "node --env-file=.env.auth-test --test integration/push.postgres.js",
+    "test:admin:postgres": "node --env-file=.env.demo-push-review --test integration/admin-accounts.postgres.js",
     "test": "node --test"
   },
   "dependencies": {

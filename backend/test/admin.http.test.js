@@ -5,6 +5,9 @@ import { test } from 'node:test';
 
 import { createApp } from '../src/app.js';
 import { AuthError } from '../src/middleware/error-handler.js';
+import {
+  createArgon2PasswordService,
+} from '../src/modules/auth/auth.password.js';
 
 // Faux service d'authentification : « admin », « prof » ou « etu ».
 const authService = {
@@ -26,10 +29,11 @@ function createFakeRepository(overrides = {}) {
   };
 }
 
-async function start(t, repository) {
+async function start(t, repository, passwords) {
   const server = createApp({
     authService,
     adminRepository: repository,
+    passwords,
     trustProxyIp: '127.0.0.1',
   }).listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -119,4 +123,224 @@ test('affectation sans groupId : 400', async (t) => {
   });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, 'INVALID_ASSIGNMENT');
+});
+
+const validAccount = {
+  firstName: 'Test',
+  lastName: 'University',
+  email: 'test.account@edu.uiz.ac.ma',
+  password: 'Test-Initial-2026!',
+};
+
+// Test 1 : création d'un étudiant
+test('POST etudiants : création avec hash Argon2id', async (t) => {
+  const passwords = await createArgon2PasswordService();
+  let received;
+
+  const repository = createFakeRepository({
+    async createAccount(data) {
+      received = data;
+
+      return {
+        id: 10,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        email: data.email,
+        groupId: data.groupId,
+      };
+    },
+  });
+
+  const call = await start(t, repository, passwords);
+
+  const response = await call('/api/admin/etudiants', {
+    method: 'POST',
+    body: {
+      ...validAccount,
+      groupId: '2',
+    },
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(received.role, 'etudiant');
+  assert.equal(received.groupId, 2);
+  assert.equal(received.password, undefined);
+
+  assert.match(received.passwordHash, /^\$argon2id\$/);
+
+  assert.equal(
+  await passwords.verify(
+    validAccount.password,
+    received.passwordHash,
+  ),
+  true,
+);
+
+  const result = await response.json();
+
+  assert.equal(result.id, 10);
+  assert.equal(result.email, validAccount.email);
+  assert.equal(result.password, undefined);
+  assert.equal(result.passwordHash, undefined);
+  assert.equal(result.mot_de_passe, undefined);
+});
+
+// Test 2 : création d'un professeur
+test('POST professeurs : création du bon rôle', async (t) => {
+  const passwords = await createArgon2PasswordService();
+  let received;
+
+  const repository = createFakeRepository({
+    async createAccount(data) {
+      received = data;
+
+      return {
+        id: 11,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        email: data.email,
+        speciality: data.speciality,
+      };
+    },
+  });
+
+  const call = await start(t, repository, passwords);
+
+  const response = await call('/api/admin/professeurs', {
+    method: 'POST',
+    body: {
+      ...validAccount,
+      speciality: 'Informatique',
+    },
+  });
+
+  assert.equal(response.status, 201);
+  assert.equal(received.role, 'professeur');
+  assert.equal(received.speciality, 'Informatique');
+  assert.match(received.passwordHash, /^\$argon2id\$/);
+});
+
+// Test 3 : email non académique
+test('POST comptes : email non académique refusé', async (t) => {
+  const call = await start(t, createFakeRepository());
+
+  for (const path of ['etudiants', 'professeurs']) {
+    const response = await call(`/api/admin/${path}`, {
+      method: 'POST',
+      body: {
+        ...validAccount,
+        email: 'test@example.com',
+      },
+    });
+
+    assert.equal(response.status, 400);
+  }
+});
+
+// Test 4 : mot de passe trop court
+test('POST comptes : mot de passe trop court refusé', async (t) => {
+  const call = await start(t, createFakeRepository());
+
+  for (const path of ['etudiants', 'professeurs']) {
+    const response = await call(`/api/admin/${path}`, {
+      method: 'POST',
+      body: {
+        ...validAccount,
+        password: 'abc',
+      },
+    });
+
+    assert.equal(response.status, 422);
+
+    assert.equal(
+      (await response.json()).code,
+      'INVALID_ACCOUNT_PASSWORD',
+    );
+  }
+});
+
+// Test 5 : contrôle des permissions
+test('POST comptes : accès réservé à admin', async (t) => {
+  const call = await start(t, createFakeRepository());
+
+  for (const path of ['etudiants', 'professeurs']) {
+    for (const [token, status] of [
+      [null, 401],
+      ['etu', 403],
+      ['prof', 403],
+    ]) {
+      const response = await call(`/api/admin/${path}`, {
+        method: 'POST',
+        token,
+        body: validAccount,
+      });
+
+      assert.equal(response.status, status);
+    }
+  }
+});
+
+// Test 6 : email déjà utilisé
+test('POST comptes : email déjà utilisé donne 409', async (t) => {
+  const passwords = await createArgon2PasswordService();
+
+  const repository = createFakeRepository({
+    async createAccount() {
+      throw new Error('DUPLICATE');
+    },
+  });
+
+  const call = await start(t, repository, passwords);
+
+  const response = await call('/api/admin/etudiants', {
+    method: 'POST',
+    body: validAccount,
+  });
+
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, 'DUPLICATE');
+});
+
+// Test 7 : groupe inexistant
+test('POST etudiants : groupe inexistant donne 400', async (t) => {
+  const passwords = await createArgon2PasswordService();
+
+  const repository = createFakeRepository({
+    async createAccount() {
+      throw new Error('REFERENCE_NOT_FOUND');
+    },
+  });
+
+  const call = await start(t, repository, passwords);
+
+  const response = await call('/api/admin/etudiants', {
+    method: 'POST',
+    body: {
+      ...validAccount,
+      groupId: '999999',
+    },
+  });
+
+  assert.equal(response.status, 400);
+
+  assert.equal(
+    (await response.json()).code,
+    'REFERENCE_NOT_FOUND',
+  );
+});
+
+// Test 8 : identifiant de groupe invalide
+test('POST etudiants : groupe invalide refusé', async (t) => {
+  const call = await start(t, createFakeRepository());
+
+  const response = await call('/api/admin/etudiants', {
+    method: 'POST',
+    body: {
+      ...validAccount,
+      groupId: 'abc',
+    },
+  });
+
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, 'INVALID_GROUPE');
 });

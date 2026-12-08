@@ -114,11 +114,24 @@ export function loadAuthConfig(env = process.env) {
     throw new Error('TLS_KEY_FILE et TLS_CERT_FILE doivent être renseignées ensemble.');
   }
 
+  const token = env.DEPLOYMENT_GATEWAY_TOKEN?.trim();
+  const publicOrigin = env.PUBLIC_APP_ORIGIN?.trim();
+  let gateway;
+  if (token || publicOrigin || env.RENDER === 'true') {
+    const [origin] = readCorsOrigins(publicOrigin ?? '', 'PUBLIC_APP_ORIGIN');
+    if (!/^[\da-f]{64}$/i.test(token ?? '') || !origin?.startsWith('https://')
+        || publicOrigin.includes(',') || !webOrigins.includes(origin) || trustProxyIp || keyFile) {
+      throw new Error('Vérifiez le secret de passerelle, l’origine HTTPS et AUTH_WEB_ORIGINS.');
+    }
+    gateway = { token, origin };
+  }
+
   return {
     ttlMs: ttlSeconds * 1000,
     webOrigins,
     trustProxyIp: trustProxyIp || undefined,
     tls: keyFile ? { keyFile, certFile } : null,
+    ...(gateway && { gateway }),
   };
 }
 
@@ -129,6 +142,17 @@ export function loadRecoveryConfig(env = process.env) {
   if (!origin?.startsWith('https://') || webOrigin.includes(',')) {
     throw new Error('AUTH_RECOVERY_WEB_ORIGIN doit désigner une seule origine HTTPS.');
   }
+
+  const mailTransport = env.AUTH_RECOVERY_MAIL_TRANSPORT?.trim() || 'smtp';
+  if (mailTransport === 'brevo') {
+    const apiKey = env.AUTH_BREVO_API_KEY?.trim();
+    const from = env.AUTH_BREVO_FROM?.trim();
+    if (!apiKey || !/^[^\s@<>,]+@[^\s@<>,]+$/.test(from ?? '')) {
+      throw new Error('La récupération HTTPS exige AUTH_BREVO_API_KEY et AUTH_BREVO_FROM.');
+    }
+    return { webOrigin: origin, brevo: { apiKey, from } };
+  }
+  if (mailTransport !== 'smtp') throw new Error('Transports de récupération acceptés : smtp et brevo.');
 
   const host = env.AUTH_SMTP_HOST?.trim();
   const user = env.AUTH_SMTP_USER?.trim();

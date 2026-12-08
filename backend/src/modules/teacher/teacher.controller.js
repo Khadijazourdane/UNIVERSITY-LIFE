@@ -2,9 +2,10 @@ import {
   hasPdfSignature,
   removeCourseFile,
   resolveCourseFile,
+  storedCourseName,
 } from './course-files.js';
 
-export function createTeacherController(service) {
+export function createTeacherController(service, courseStorage) {
   return {
     async profile(req, res) {
       res.json(await service.getProfile(req.auth.user.id_utilisateur));
@@ -108,6 +109,8 @@ export function createTeacherController(service) {
 
     async publishCourse(req, res, next) {
       const file = req.file;
+      let uploaded = false;
+      let persisted = false;
 
       try {
         if (!file) {
@@ -119,6 +122,10 @@ export function createTeacherController(service) {
         if (!(await hasPdfSignature(file.path))) {
           throw new Error('PDF_ONLY');
         }
+        if (courseStorage) {
+          await courseStorage.store(file);
+          uploaded = true;
+        }
 
         // On ne stocke que le nom du fichier : le dossier est fixé par le serveur.
         const course = await service.publishCourse(
@@ -128,11 +135,15 @@ export function createTeacherController(service) {
           file.filename,
         );
 
+        persisted = true;
         res.status(201).json(course);
       } catch (error) {
         // Aucun PDF orphelin si la validation ou l'insertion échoue.
-        if (file) await removeCourseFile(file.filename).catch(() => {});
+        if (file && !persisted && !courseStorage) await removeCourseFile(file.filename).catch(() => {});
+        if (uploaded && !persisted) await courseStorage.remove(file.filename).catch(() => {});
         next(error);
+      } finally {
+        if (file && courseStorage) await removeCourseFile(file.filename).catch(() => {});
       }
     },
 
@@ -147,6 +158,7 @@ export function createTeacherController(service) {
 
       res.type('application/pdf');
       res.set('Content-Disposition', `inline; filename="cours-${course.id_cours}.pdf"`);
+      if (courseStorage) return courseStorage.view(req, res, storedCourseName(course.fichier_pdf));
       await new Promise((resolve, reject) => {
         res.sendFile(filePath, (error) => {
           if (!error) return resolve();
@@ -178,7 +190,8 @@ export function createTeacherController(service) {
 
       // La ligne est supprimée : un échec disque ne doit pas faire échouer la requête
       // (le script de nettoyage rattrapera le fichier).
-      await removeCourseFile(file).catch(() => {});
+      if (courseStorage) await courseStorage.remove(storedCourseName(file)).catch(() => {});
+      else await removeCourseFile(file).catch(() => {});
 
       res.status(204).end();
     },

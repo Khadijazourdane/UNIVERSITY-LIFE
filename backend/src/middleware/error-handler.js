@@ -50,6 +50,7 @@ const teacherErrors = new Map([
   ['PROFESSOR_NOT_FOUND', [404, 'Profil professeur introuvable.']],
   ['ASSIGNMENT_NOT_FOUND', [404, 'Affectation introuvable.']],
   ['COURSE_NOT_FOUND', [404, 'Cours introuvable.']],
+  ['COURSE_STORAGE_UNAVAILABLE', [503, 'Stockage PDF temporairement indisponible.']],
   ['NOTIFICATION_NOT_FOUND', [404, 'Notification introuvable.']],
   ['NO_GRADES_TO_PUBLISH', [409, 'Aucune note en brouillon à publier.']],
   ['GRADE_PUBLISHED', [409, 'Une note publiée ne peut pas être supprimée.']],
@@ -58,6 +59,15 @@ const teacherErrors = new Map([
 
 // Erreurs métier de l'espace administrateur : code -> [statut HTTP, message].
 const adminErrors = new Map([
+  ['INVALID_ACCOUNT', [
+  400,
+  'Les informations du compte sont invalides.',
+]],
+
+['INVALID_ACCOUNT_PASSWORD', [
+  422,
+  'Le mot de passe initial doit contenir entre 8 et 256 caractères Unicode.',
+]],
   ['INVALID_ID', [400, 'Identifiant invalide.']],
   ['INVALID_FILIERE', [400, 'Filière invalide : nom obligatoire (100 caractères maximum).']],
   ['INVALID_SEMESTRE', [400, 'Semestre invalide : nom et dates AAAA-MM-JJ, la fin doit suivre le début.']],
@@ -67,6 +77,9 @@ const adminErrors = new Map([
   ['INVALID_VALUE', [400, 'Valeur refusée par la base de données.']],
   ['REFERENCE_NOT_FOUND', [400, 'Un élément lié (filière, semestre, module, groupe ou professeur) n\u2019existe pas.']],
   ['NOT_FOUND', [404, 'Élément introuvable.']],
+  ['INVALID_PLANNING', [400, 'Date, jour, horaires ou salle invalides.']],
+  ['PLANNING_HAS_ATTENDANCE', [409, 'Cette séance contient des données d’appel.']],
+  ['INVALID_ANNOUNCEMENT', [400, 'Le titre et le message de l’annonce sont requis.']],
   ['DUPLICATE', [409, 'Cet élément existe déjà.']],
   ['IN_USE', [409, 'Suppression impossible : cet élément est encore utilisé.']],
 ]);

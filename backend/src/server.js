@@ -12,14 +12,16 @@ import { createAuthService } from './modules/auth/auth.service.js';
 import { createSessionStore } from './modules/auth/auth.session-store.js';
 import { createPostgresPasswordRecoveryRepository } from './modules/auth/password-recovery.repository.js';
 import { createPasswordRecoveryService } from './modules/auth/password-recovery.service.js';
-import { createSmtpPasswordRecoveryMailer } from './modules/auth/password-recovery.mailer.js';
+import { createBrevoPasswordRecoveryMailer, createSmtpPasswordRecoveryMailer } from './modules/auth/password-recovery.mailer.js';
 import { createTeacherRepository } from './modules/teacher/teacher.repository.js';
 import { createAdminRepository } from './modules/admin/admin.repository.js';
+import { createAdminPlanningRouter } from './modules/admin/admin-planning.js';
 import { createStudentRepository } from './modules/student/student.repository.js';
 import { createAdminAttestationsRepository } from './modules/admin/admin-attestations.repository.js';
 import { createPushRepository } from './modules/push/push.repository.js';
 import { createFirebaseMessaging, createPushSender } from './modules/push/push.sender.js';
 import { createBusinessNotifications } from './modules/push/business-notifications.js';
+import { loadPrivateCourseStorage } from './modules/files/private-course-storage.js';
 
 async function createListener(app, tls) {
   if (!tls) return createServer(app);
@@ -33,22 +35,13 @@ async function createListener(app, tls) {
 
 async function startServer() {
   const { http, corsOrigins, postgres } = loadConfig();
-  const { ttlMs, webOrigins, trustProxyIp, tls } = loadAuthConfig();
+  const { ttlMs, webOrigins, trustProxyIp, tls, gateway } = loadAuthConfig();
   const recovery = loadRecoveryConfig();
+  const courseStorage = loadPrivateCourseStorage();
   if (recovery && !webOrigins.includes(recovery.webOrigin)) {
     throw new Error('AUTH_RECOVERY_WEB_ORIGIN doit être incluse dans AUTH_WEB_ORIGINS.');
   }
   const pool = postgres ? createPool(postgres) : null;
-  //teacher repository
-  const teacherRepository = pool
-   ? createTeacherRepository(pool)
-   : undefined;
-  //admin repository
-  const adminRepository = pool
-   ? createAdminRepository(pool)
-   : undefined;
-  const studentRepository = pool ? createStudentRepository(pool) : undefined;
-  const adminAttestationsRepository = pool ? createAdminAttestationsRepository(pool) : undefined;
   let server;
 
   try {
@@ -63,7 +56,10 @@ async function startServer() {
       try {
         await repository.verifySchema();
         recoveryService = createPasswordRecoveryService({
-          repository, mailer: createSmtpPasswordRecoveryMailer(recovery.smtp),
+          repository,
+          mailer: recovery.brevo
+            ? createBrevoPasswordRecoveryMailer(recovery.brevo)
+            : createSmtpPasswordRecoveryMailer(recovery.smtp),
           webOrigin: recovery.webOrigin, passwords, sessions,
         });
       } catch {
@@ -91,19 +87,27 @@ async function startServer() {
       }
     }
     const pushSender = createPushSender({ repository: pushRepository, messaging });
+    const businessNotifications = pool ? createBusinessNotifications({
+      pool, pushSender,
+      reportFailures: (count) => console.warn(`Notifications push non remises : ${count} destinataire(s).`),
+    }) : undefined;
     server = await createListener(createApp({
       corsOrigins,
       webOrigins,
       authService,
+      passwords,
       recoveryService,
-      teacherRepository,
-      adminRepository,
-      adminAttestationsRepository,
-      studentRepository,
+      teacherRepository: pool ? createTeacherRepository(pool, businessNotifications) : undefined,
+      adminRepository: pool ? createAdminRepository(pool) : undefined,
+      adminPlanningRouter: pool ? createAdminPlanningRouter({ pool, businessNotifications }) : undefined,
+      adminAttestationsRepository: pool ? createAdminAttestationsRepository(pool, businessNotifications) : undefined,
+      studentRepository: pool ? createStudentRepository(pool) : undefined,
       trustProxyIp,
+      gateway,
+      courseStorage,
       pushRepository,
       pushSender,
-      businessNotifications: pool ? createBusinessNotifications({ pool, pushSender }) : undefined,
+      businessNotifications,
     }), tls);
     try {
       const listening = once(server, 'listening');

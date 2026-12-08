@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { protectBusinessWrites } from './middleware/csrf-protection.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFound } from './middleware/not-found.js';
+import { deploymentGateway } from './middleware/deployment-gateway.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { sessionCookies } from './modules/auth/auth.transport.js';
 import { createStudentRouter } from './modules/student/student.routes.js';
@@ -20,20 +21,27 @@ export function createApp({
   corsOrigins = [],
   webOrigins = [],
   authService,
+  passwords,
   recoveryService,
   pushRepository,
   pushSender,
   businessNotifications,
   teacherRepository,
   adminRepository,
+  adminPlanningRouter,
   adminAttestationsRepository,
   studentRepository,
   trustProxyIp,
+  gateway,
+  courseStorage,
   fileLinks = createFileLinks(),
 } = {}) {
   const app = express();
 
-  if (trustProxyIp) {
+  if (gateway) {
+    app.set('trust proxy', 1);
+    app.use(deploymentGateway(gateway));
+  } else if (trustProxyIp) {
     app.set('trust proxy', trustProxyIp);
   }
 
@@ -68,6 +76,7 @@ export function createApp({
     authService,
     repository: teacherRepository,
     fileLinks,
+    courseStorage,
   }));
   app.use('/api/admin/attestations', sessionMiddleware, createAdminAttestationsRouter({
     authService,
@@ -76,16 +85,21 @@ export function createApp({
   app.use('/api/admin', sessionMiddleware, createAdminRouter({
     authService,
     repository: adminRepository,
+    passwords,
+    planningRouter: adminPlanningRouter,
   }));
   app.use('/api/student', sessionMiddleware, createStudentRouter({
     authService,
     repository: studentRepository,
+    passwords,
+    courseStorage,
   }));
   // Téléchargement par lien signé (le lien est demandé via une route authentifiée).
   if (teacherRepository) {
     app.use('/api/files', createFilesRouter({
       repository: teacherRepository,
       links: fileLinks,
+      courseStorage,
     }));
   }
 

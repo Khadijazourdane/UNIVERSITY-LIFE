@@ -41,3 +41,6 @@ le guide backend. Les écritures d’essai sont réservées aux bases de test.
 - [Installation du backend et tests PostgreSQL](backend/README.md)
 - [Client HTTP commun et exemples](docs/lot-1-session-http.md)
 - [Finalisation Auth et dépendances par lot](docs/finalisation-auth.md)
+- [Livraison locale et vérifications Neon](docs/livraison-soutenance.md)
+- [Matrice de conformité et preuves](docs/matrice-livraison.md)
+- [Déploiement Internet gratuit](docs/deploiement-gratuit.md)

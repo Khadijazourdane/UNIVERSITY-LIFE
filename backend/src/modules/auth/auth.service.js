@@ -18,6 +18,10 @@ function sessionIdentity(account) {
   };
 }
 
+function credentialsFingerprint(account) {
+  return fingerprint(JSON.stringify([account.email, account.mot_de_passe]));
+}
+
 async function runRepository(operation) {
   try {
     return await operation();
@@ -41,7 +45,7 @@ export function createAuthService({ repository, passwords, sessions }) {
     }
 
     const latest = await runRepository(() => repository.findById(account.id_utilisateur));
-    if (!latest || latest.role !== account.role || latest.mot_de_passe !== account.mot_de_passe) {
+    if (!latest || latest.role !== account.role || credentialsFingerprint(latest) !== credentialsFingerprint(account)) {
       throw new AuthError('INVALID_CREDENTIALS');
     }
 
@@ -49,7 +53,7 @@ export function createAuthService({ repository, passwords, sessions }) {
     const issued = sessions.issue({
       userId: latest.id_utilisateur,
       role: latest.role,
-      passwordFingerprint: fingerprint(latest.mot_de_passe),
+      passwordFingerprint: credentialsFingerprint(latest),
     }, previousToken);
 
     return { ...identity, ...issued };
@@ -66,7 +70,7 @@ export function createAuthService({ repository, passwords, sessions }) {
       throw new AuthError('SESSION_INVALID');
     }
     if (!account || !isAuthRole(account.role) || account.role !== session.role
-        || fingerprint(account.mot_de_passe) !== session.passwordFingerprint) {
+        || credentialsFingerprint(account) !== session.passwordFingerprint) {
       sessions.revoke(token);
       throw new AuthError('SESSION_INVALID');
     }
