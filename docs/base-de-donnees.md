@@ -1,21 +1,25 @@
 ## Installation
 
-Depuis `backend/`, avec une base PostgreSQL vide (locale ou Neon) :
+Depuis `backend/`. Deux profils restent séparés : la base locale pour le développement et les seeds, et la base Neon partagée.
 
-1. Copier `.env.example` en `.env` et renseigner `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`.
-   Pour Neon, mettre aussi `PGSSLMODE=require`. Ne jamais publier `.env`.
-2. Appliquer les migrations dans l'ordre (`001` à `007`) :
-   `psql -U <role> -d <base> -f migrations/001_schema.sql` puis les suivantes.
-   Neon : `psql "<chaîne de connexion>" -f migrations/001_schema.sql`.
-3. Créer le rôle `university_life_app` (LOGIN, sans superutilisateur), puis appliquer
-   `005_role_applicatif.sql`. Le backend doit utiliser ce rôle et non le propriétaire.
-4. Vérifier la connexion : `npm run db:check`.
-5. Charger les données de test avec un mot de passe choisi (12 caractères minimum,
-   jamais écrit dans le dépôt) :
-    - données de démonstration ADIA, IL, SISE (S5) : `SEED_PASSWORD="..." node --env-file-if-exists=.env scripts/seed-demo-s5.js`
-    - comptes de test (admin, profs, étudiants) : `SEED_PASSWORD="..." npm run db:seed`
-      Les scripts ne s'appliquent pas à une base de production.
-6. Lancer le serveur : `npm start`.
+### Base locale (développement et données de test)
+
+1. Copier `.env.example` en `.env`, puis renseigner `PGHOST=localhost`, `PGDATABASE`, `PGUSER` et `PGPASSWORD`. Ne jamais publier `.env`.
+2. Avec le rôle propriétaire, appliquer les migrations dans l'ordre, une seule fois chacune : `001` à `007` dans `migrations/`. Créer le rôle `university_life_app` (LOGIN, sans superutilisateur) avant `005`. Le détail de chaque fichier est dans `migrations/README.md`.
+3. Vérifier la connexion : `npm run db:check`.
+4. Charger les données, avec un mot de passe temporaire choisi par la personne qui exécute (12 caractères minimum, jamais écrit dans le dépôt). Les deux scripts refusent une base distante :
+   - comptes de test (admin, professeurs, étudiants) : `SEED_PASSWORD="..." npm run db:seed`
+   - données de démonstration ADIA, IL et SISE du semestre S5 : `SEED_PASSWORD="..." node --env-file-if-exists=.env scripts/seed-demo-s5.js`
+5. Lancer le serveur : `npm start`.
+
+Les comptes créés par `seed-demo-s5.js` ont un mot de passe temporaire : le changement est obligatoire à la première connexion.
+
+### Base Neon partagée
+
+- Aucun seed sur Neon. Tout peuplement doit être décidé avec l'équipe.
+- Express se connecte avec le rôle applicatif `university_life_app`, jamais avec le propriétaire, avec `PGSSLMODE=verify-full` et `PGCHANNELBINDING=prefer`.
+- Les migrations sont appliquées avec le rôle propriétaire après vérification du schéma réel. L'audit en lecture seule et les droits sont décrits dans `docs/postgresql-neon.md`.
+- Les mots de passe et les chaînes de connexion se transmettent par un canal privé, jamais dans le dépôt.
 
 ## Dictionnaire des tables
 
