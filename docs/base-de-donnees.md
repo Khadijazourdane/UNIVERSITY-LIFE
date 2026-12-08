@@ -1,16 +1,25 @@
 ## Installation
 
-Depuis `backend/`, avec une base PostgreSQL vide et les variables `PG*` dans `.env` :
+Depuis `backend/`. Deux profils restent séparés : la base locale pour le développement et les seeds, et la base Neon partagée.
 
-```powershell
-psql -U <role> -d <base> -f migrations/001_schema.sql
-npm run db:seed
-npm start
-```
+### Base locale (développement et données de test)
 
-`db:seed` crée les comptes de test (mot de passe `Test@2026!`) :
-`admin@`, `prof1@`, `prof2@`, `etu1@`, `etu2@`, `etu3@` + `edu.uiz.ac.ma`.
-Le script ne fait rien si `admin@edu.uiz.ac.ma` existe déjà.
+1. Copier `.env.example` en `.env`, puis renseigner `PGHOST=localhost`, `PGDATABASE`, `PGUSER` et `PGPASSWORD`. Ne jamais publier `.env`.
+2. Avec le rôle propriétaire, appliquer les migrations dans l'ordre, une seule fois chacune : `001` à `007` dans `migrations/`. Créer le rôle `university_life_app` (LOGIN, sans superutilisateur) avant `005`. Le détail de chaque fichier est dans `migrations/README.md`.
+3. Vérifier la connexion : `npm run db:check`.
+4. Charger les données, avec un mot de passe temporaire choisi par la personne qui exécute (12 caractères minimum, jamais écrit dans le dépôt). Les deux scripts refusent une base distante :
+   - comptes de test (admin, professeurs, étudiants) : `SEED_PASSWORD="..." npm run db:seed`
+   - données de démonstration ADIA, IL et SISE du semestre S5 : `SEED_PASSWORD="..." node --env-file-if-exists=.env scripts/seed-demo-s5.js`
+5. Lancer le serveur : `npm start`.
+
+Les comptes créés par `seed-demo-s5.js` ont un mot de passe temporaire : le changement est obligatoire à la première connexion.
+
+### Base Neon partagée
+
+- Aucun seed sur Neon. Tout peuplement doit être décidé avec l'équipe.
+- Express se connecte avec le rôle applicatif `university_life_app`, jamais avec le propriétaire, avec `PGSSLMODE=verify-full` et `PGCHANNELBINDING=prefer`.
+- Les migrations sont appliquées avec le rôle propriétaire après vérification du schéma réel. L'audit en lecture seule et les droits sont décrits dans `docs/postgresql-neon.md`.
+- Les mots de passe et les chaînes de connexion se transmettent par un canal privé, jamais dans le dépôt.
 
 ## Dictionnaire des tables
 
