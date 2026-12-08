@@ -39,8 +39,7 @@ void main() {
     expect(find.text('Retrouver votre accès'), findsOneWidget);
     expect(
       find.text(
-        'La récupération en ligne est en cours de préparation. '
-        'Pour retrouver votre accès, contactez la scolarité.',
+        'Saisissez votre adresse universitaire pour demander un lien de réinitialisation.',
       ),
       findsOneWidget,
     );
@@ -118,7 +117,7 @@ void main() {
     expect(find.text('Lien envoyé'), findsNothing);
     expect(find.text('Votre lien a été envoyé.'), findsNothing);
     expect(
-      find.text('Aucun lien envoyé. Contactez la scolarité.'),
+      find.text('Le service de récupération est indisponible.'),
       findsOneWidget,
     );
     expect(find.text('Envoyer le lien'), findsOneWidget);

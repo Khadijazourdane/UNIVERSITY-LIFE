@@ -14,7 +14,7 @@ export function isAuthRole(role) {
   return roles.has(role);
 }
 
-function readStrings(body, fields) {
+export function readStrings(body, fields) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).length !== fields.length
       || fields.some((field) => !Object.hasOwn(body, field)

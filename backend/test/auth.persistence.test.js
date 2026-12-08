@@ -44,9 +44,9 @@ test('l’adresse normalisée est en minuscules et le mot de passe reste inchang
   assert.throws(() => validateLogin({ email: 'compte@evil.edu.uiz.ac.ma', password: 'exemple' }), { code: 'INVALID_REQUEST' });
 });
 
-test('le dépôt paramètre les deux lectures et compare le hash précédent dans la mise à jour', async () => {
+test('le dépôt lit l’obligation et compare son état ainsi que le hash dans la mise à jour', async () => {
   const calls = [];
-  const user = { id_utilisateur: 18, role: 'admin' };
+  const user = { id_utilisateur: 18, role: 'admin', passwordChangeRequired: true };
   let updated = true;
   const repository = createPostgresAuthRepository({
     async query(text, values) {
@@ -58,16 +58,29 @@ test('le dépôt paramètre les deux lectures et compare le hash précédent dan
   assert.equal(await repository.findByEmail(email), null);
   assert.equal(await repository.findById(18), user);
   const change = { userId: 18, expectedHash: 'avant', newHash: 'après' };
-  assert.equal(await repository.updatePassword(change), true);
+  assert.equal(await repository.updatePassword({ ...change, expectedPasswordChangeRequired: true }), true);
   updated = false;
   assert.equal(await repository.updatePassword(change), false);
   assert.match(calls[0].text, /FROM public\.utilisateur WHERE email = \$1$/);
+  assert.match(calls[0].text, /changement_mdp_requis AS "passwordChangeRequired"/);
   assert.equal(calls[0].text.includes(email), false);
   assert.deepEqual(calls[0].values, [email]);
   assert.match(calls[1].text, /WHERE id_utilisateur = \$1$/);
+  assert.match(calls[1].text, /changement_mdp_requis AS "passwordChangeRequired"/);
   assert.deepEqual(calls[1].values, [18]);
-  assert.match(calls[2].text, /SET mot_de_passe = \$3 WHERE id_utilisateur = \$1 AND mot_de_passe = \$2$/);
-  assert.deepEqual(calls[2].values, [18, 'avant', 'après']);
+  assert.match(calls[2].text, /SET mot_de_passe = \$3, changement_mdp_requis = FALSE\s+WHERE id_utilisateur = \$1 AND mot_de_passe = \$2 AND changement_mdp_requis = \$4$/);
+  assert.deepEqual(calls[2].values, [18, 'avant', 'après', true]);
+  assert.deepEqual(calls[3].values, [18, 'avant', 'après', false]);
+});
+
+test('une colonne absente signale le prérequis de migration sans exposer le diagnostic du pilote', async () => {
+  const repository = createPostgresAuthRepository({
+    async query() { throw Object.assign(new Error('message interne'), { code: '42703' }); },
+  });
+  await assert.rejects(repository.findByEmail('fixture@edu.uiz.ac.ma'), {
+    name: 'Error',
+    message: 'Schéma PostgreSQL Auth incompatible. Vérifiez la migration EF-05.',
+  });
 });
 
 test('une erreur du pilote PostgreSQL ne traverse pas le dépôt', async () => {

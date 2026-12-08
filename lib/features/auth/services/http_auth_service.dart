@@ -3,12 +3,13 @@ import 'package:dio/dio.dart';
 import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/api_exception.dart';
 import 'package:university_life/core/network/auth_platform.dart';
+import 'package:university_life/core/notifications/push_installation_store.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
 import 'package:university_life/features/auth/models/auth_session.dart';
 import 'package:university_life/features/auth/services/auth_service.dart';
 
 class HttpAuthService implements AuthService {
-  HttpAuthService(ApiClient client, {this._tokenStore})
+  HttpAuthService(ApiClient client, {this._tokenStore, this._pushStore})
     : _client = client,
       _origin = Uri.parse(client.dio.options.baseUrl).origin {
     if (!Uri.parse(_origin).isScheme('https')) {
@@ -18,6 +19,7 @@ class HttpAuthService implements AuthService {
 
   final ApiClient _client;
   final SessionTokenStore? _tokenStore;
+  final PushInstallationStore? _pushStore;
   final String _origin;
   bool get _usesCookie => _tokenStore == null;
 
@@ -35,7 +37,8 @@ class HttpAuthService implements AuthService {
     String action, {
     String method = 'POST',
     String? token,
-    Map<String, String>? body,
+    Map<String, Object?>? body,
+    void Function(Headers)? readHeaders,
     required int status,
   }) async {
     // Endpoints are private constants at the call sites and the base origin is
@@ -59,6 +62,7 @@ class HttpAuthService implements AuthService {
           },
         ),
       );
+      readHeaders?.call(response.headers);
       return response.data;
     } on DioException catch (error) {
       throw ApiException.fromDioException(error);
@@ -79,10 +83,16 @@ class HttpAuthService implements AuthService {
     if (expiresAt == null || !expiresAt.isUtc) throw _invalidResponse;
     if (!expiresAt.isAfter(DateTime.now())) throw _sessionInvalid;
     final firstName = user is Map<String, dynamic> ? user['prenom'] : null;
+    final passwordChangeRequired = payload['passwordChangeRequired'];
+    if (payload.containsKey('passwordChangeRequired') &&
+        passwordChangeRequired is! bool) {
+      throw _invalidResponse;
+    }
     return AuthSession(
       role: role,
       expiresAt: expiresAt,
       firstName: firstName is String ? firstName.trim() : null,
+      passwordChangeRequired: passwordChangeRequired == true,
     );
   }
 
@@ -91,12 +101,18 @@ class HttpAuthService implements AuthService {
     required String universityEmail,
     required String password,
   }) async {
+    final push = await _pushStore?.read();
     final payload = await _request(
       'login',
       status: 200,
       body: {
         'email': universityEmail.trim().toLowerCase(),
         'password': password,
+        if (push?.revision case final revision?)
+          'pushInstallation': {
+            'installationId': push!.id,
+            'revision': revision,
+          },
       },
     );
     final session = _decodeSession(payload);
@@ -111,6 +127,12 @@ class HttpAuthService implements AuthService {
         throw _invalidResponse;
       }
       await store.write(token);
+    }
+    if (push != null && payload is Map<String, dynamic>) {
+      await _pushStore?.saveRevision(
+        push.id,
+        payload['pushInstallationRevision'],
+      );
     }
     return session;
   }
@@ -147,7 +169,16 @@ class HttpAuthService implements AuthService {
 
   @override
   Future<void> signOut() async {
-    await _request('logout', status: 204, token: await _tokenStore?.read());
+    final push = await _pushStore?.read();
+    String? revision;
+    await _request(
+      'logout',
+      status: 204,
+      token: await _tokenStore?.read(),
+      body: push == null ? null : {'installationId': push.id},
+      readHeaders: (headers) => revision = headers.value('etag'),
+    );
+    if (push != null) await _pushStore?.saveRevision(push.id, revision);
   }
 
   @override
@@ -164,9 +195,22 @@ class HttpAuthService implements AuthService {
   Future<void> requestPasswordRecovery({
     required String universityEmail,
   }) async {
-    throw const ApiException(
-      kind: ApiFailureKind.unknown,
-      code: 'RECOVERY_UNAVAILABLE',
+    await _request(
+      'password-recovery/request',
+      status: 202,
+      body: {'email': universityEmail},
+    );
+  }
+
+  @override
+  Future<void> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
+    await _request(
+      'password-recovery/reset',
+      status: 204,
+      body: {'token': token, 'newPassword': newPassword},
     );
   }
 }

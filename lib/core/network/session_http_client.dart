@@ -34,11 +34,30 @@ class SessionHttpClient {
 
   Future<T?> get<T>(String path) async => (await _request<T>('GET', path)).data;
 
+  Future<({T? data, String? revision})> getWithRevision<T>(String path) async {
+    final response = await _request<T>('GET', path);
+    return (data: response.data, revision: response.headers.value('etag'));
+  }
+
   Future<T?> post<T>(String path, {Object? data}) async =>
       (await _request<T>('POST', path, data: data)).data;
 
   Future<T?> put<T>(String path, {Object? data}) async =>
       (await _request<T>('PUT', path, data: data)).data;
+
+  Future<({T? data, String? revision})> putWithRevision<T>(
+    String path, {
+    required Object data,
+    String? expectedRevision,
+  }) async {
+    final response = await _request<T>(
+      'PUT',
+      path,
+      data: data,
+      expectedRevision: expectedRevision,
+    );
+    return (data: response.data, revision: response.headers.value('etag'));
+  }
 
   Future<void> delete(String path) async {
     await _request<void>('DELETE', path);
@@ -70,6 +89,7 @@ class SessionHttpClient {
     String method,
     String path, {
     Object? data,
+    String? expectedRevision,
     ResponseType responseType = ResponseType.json,
   }) async {
     final relative = Uri.tryParse(path);
@@ -104,6 +124,7 @@ class SessionHttpClient {
           maxRedirects: 0,
           headers: {
             if (token != null) 'Authorization': 'Bearer $token',
+            'If-Match': ?expectedRevision,
             if (method != 'GET')
               'X-Session-Transport': store == null ? 'cookie' : 'bearer',
           },

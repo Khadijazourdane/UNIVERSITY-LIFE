@@ -39,6 +39,8 @@ class AuthState {
 enum _Operation {
   restore,
   signIn,
+  requestPasswordRecovery,
+  resetPassword,
   changePassword,
   signOut,
   localSignOut,
@@ -111,6 +113,31 @@ class AuthProvider extends ChangeNotifier {
       );
       updateState(AuthState.authenticated(session));
     });
+  }
+
+  Future<bool> requestPasswordRecovery(String universityEmail) async {
+    var accepted = false;
+    await _run(_Operation.requestPasswordRecovery, (service) async {
+      await service.requestPasswordRecovery(universityEmail: universityEmail);
+      accepted = true;
+    });
+    return accepted;
+  }
+
+  Future<bool> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
+    var reset = false;
+    await _run(_Operation.resetPassword, (service) async {
+      await service.resetPassword(token: token, newPassword: newPassword);
+      await _finishSignOut(
+        service,
+        'Mot de passe réinitialisé. Connectez-vous.',
+      );
+      reset = true;
+    });
+    return reset;
   }
 
   Future<void> changePassword({
@@ -252,6 +279,10 @@ class AuthProvider extends ChangeNotifier {
       'RATE_LIMITED' => 'Trop de tentatives. Réessayez plus tard.',
       'AUTH_UNAVAILABLE' =>
         'Le service d’authentification est indisponible. Réessayez.',
+      'RECOVERY_UNAVAILABLE' =>
+        'Le service de récupération est indisponible. Réessayez.',
+      'INVALID_RESET_TOKEN' =>
+        'Ce lien est invalide ou expiré. Demandez un nouveau lien.',
       'HTTPS_REQUIRED' || 'ORIGIN_FORBIDDEN' =>
         'La configuration sécurisée de l’API doit être vérifiée.',
       'INVALID_REQUEST' => 'Vérifiez les informations saisies.',

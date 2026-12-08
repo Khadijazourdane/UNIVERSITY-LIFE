@@ -71,3 +71,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Instance locale de notifications push
+/web/firebase-push-config.js
+/android/app/google-services.json

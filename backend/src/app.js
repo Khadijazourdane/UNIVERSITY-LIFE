@@ -13,11 +13,15 @@ import { healthRouter } from './routes/health.routes.js';
 import { createTeacherRouter } from './modules/teacher/teacher.routes.js';
 import { createAdminRouter } from './modules/admin/admin.routes.js';
 import { createAdminAttestationsRouter } from './modules/admin/admin-attestations.routes.js';
+import { createPushRouter } from './modules/push/push.routes.js';
 
 export function createApp({
   corsOrigins = [],
   webOrigins = [],
   authService,
+  recoveryService,
+  pushRepository,
+  pushSender,
   teacherRepository,
   adminRepository,
   adminAttestationsRepository,
@@ -31,6 +35,7 @@ export function createApp({
   }
 
   app.locals.authService = authService;
+  app.locals.pushSender = pushSender;
 
   app.use(helmet());
   const parseJson = express.json({ limit: '100kb' });
@@ -53,7 +58,8 @@ export function createApp({
     parseJson,
   ];
 
-  app.use('/api/auth', createAuthRouter({ authService, webOrigins }));
+  app.use('/api/auth', createAuthRouter({ authService, recoveryService, pushRepository, webOrigins }));
+  app.use('/api/push', createPushRouter({ authService, repository: pushRepository, webOrigins }));
   app.use('/api/teacher', sessionMiddleware, createTeacherRouter({
     authService,
     repository: teacherRepository,

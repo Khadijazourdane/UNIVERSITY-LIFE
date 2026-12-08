@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
 import 'package:university_life/core/navigation/app_routes.dart';
 import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
+import 'package:university_life/features/auth/providers/auth_provider.dart';
 import 'package:university_life/features/auth/validators/university_email_validator.dart';
 import 'package:university_life/shared/widgets/app_button.dart';
 import 'package:university_life/shared/widgets/app_text_field.dart';
@@ -18,16 +20,33 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  bool _showUnavailable = false;
+  final _emailController = TextEditingController();
+  String? _result;
 
-  void _submitForm() {
-    if (_formKey.currentState?.validate() ?? false) {
-      setState(() => _showUnavailable = true);
-    }
+  Future<void> _submitForm() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final auth = context.read<AuthProvider?>();
+    if (auth?.isBusy == true) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _result = null);
+    final accepted = await auth?.requestPasswordRecovery(_emailController.text);
+    if (!mounted) return;
+    setState(() {
+      _result = accepted == true
+          ? 'Si cette adresse est associée à un compte, un lien de récupération sera envoyé.'
+          : auth?.message ?? 'Le service de récupération est indisponible.';
+    });
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final busy = context.watch<AuthProvider?>()?.isBusy ?? false;
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -86,8 +105,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                   const SizedBox(height: AppDimensions.space32),
                   const Text(
-                    'La récupération en ligne est en cours de préparation. '
-                    'Pour retrouver votre accès, contactez la scolarité.',
+                    'Saisissez votre adresse universitaire pour demander un lien de réinitialisation.',
                     style: AppTextStyles.body,
                   ),
                   const SizedBox(height: AppDimensions.space32),
@@ -97,6 +115,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         AppTextField(
+                          controller: _emailController,
                           label: 'Adresse universitaire',
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.done,
@@ -106,16 +125,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         const SizedBox(height: AppDimensions.space32),
                         AppButton(
                           label: 'Envoyer le lien',
-                          onPressed: _submitForm,
+                          onPressed: busy ? null : _submitForm,
+                          isLoading: busy,
                         ),
-                        if (_showUnavailable) ...[
+                        if (_result case final result?) ...[
                           const SizedBox(height: AppDimensions.space12),
                           Semantics(
                             liveRegion: true,
-                            child: const Text(
-                              'Aucun lien envoyé. Contactez la scolarité.',
-                              style: AppTextStyles.body,
-                            ),
+                            child: Text(result, style: AppTextStyles.body),
                           ),
                         ],
                       ],
