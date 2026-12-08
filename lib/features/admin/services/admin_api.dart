@@ -3,7 +3,7 @@ import 'package:university_life/core/network/session_http_client.dart';
 
 String asText(Object? value) => value?.toString() ?? '';
 class AdminApi {
-  AdminApi({SessionHttpClient? client}) : _client = client;
+  AdminApi({this._client});
 
   static final AdminApi shared = AdminApi();
 

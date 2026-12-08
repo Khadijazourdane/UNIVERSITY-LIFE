@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:university_life/core/theme/app_colors.dart';
-import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/admin/attestations/models/attestation_request_model.dart';
 import 'package:university_life/features/admin/attestations/services/attestation_service.dart';
 import 'package:university_life/features/admin/widgets/admin_dialogs.dart';
