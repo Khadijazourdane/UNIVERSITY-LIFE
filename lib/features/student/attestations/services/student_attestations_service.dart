@@ -1,10 +1,14 @@
-import 'package:dio/dio.dart';
+import 'dart:typed_data';
+
+import 'package:university_life/core/network/session_http_client.dart';
 
 class StudentAttestation {
   const StudentAttestation({
     required this.type,
     required this.requestedAt,
     required this.status,
+    this.id,
+    this.pdfAvailable = false,
   });
 
   factory StudentAttestation.fromJson(Map<String, dynamic> json) {
@@ -12,12 +16,16 @@ class StudentAttestation {
       type: json['type'] as String,
       requestedAt: DateTime.parse(json['requestedAt'] as String).toLocal(),
       status: json['status'] as String,
+      id: json['id'] as int?,
+      pdfAvailable: json['pdfAvailable'] == true,
     );
   }
 
   final String type;
   final DateTime requestedAt;
   final String status;
+  final int? id;
+  final bool pdfAvailable;
 
   String get statusLabel => switch (status) {
     'pending' => 'En attente',
@@ -28,22 +36,14 @@ class StudentAttestation {
 }
 
 class StudentAttestationsService {
+  StudentAttestationsService(this._client);
+
   static const _path = '/api/student/attestations';
 
-  final _dio = Dio(
-    BaseOptions(
-      baseUrl: const String.fromEnvironment(
-        'API_BASE_URL',
-        defaultValue: 'http://127.0.0.1:3001',
-      ),
-      connectTimeout: const Duration(seconds: 5),
-      receiveTimeout: const Duration(seconds: 5),
-    ),
-  );
+  final SessionHttpClient _client;
 
   Future<List<StudentAttestation>> fetchRequests() async {
-    final response = await _dio.get<List<dynamic>>(_path);
-    final items = response.data;
+    final items = await _client.get<List<dynamic>>(_path);
     if (items == null) {
       throw const FormatException('Liste des demandes manquante.');
     }
@@ -54,8 +54,9 @@ class StudentAttestationsService {
   }
 
   Future<void> submitRequest(String type) async {
-    await _dio.post<void>(_path, data: {'type': type});
+    await _client.post<Object?>(_path, data: {'type': type});
   }
 
-  void close() => _dio.close(force: true);
+  Future<Uint8List> downloadPdf(int id) =>
+      _client.downloadPdf('$_path/$id/pdf');
 }

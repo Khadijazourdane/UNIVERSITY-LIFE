@@ -1,9 +1,11 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/student/courses/services/student_courses_service.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class StudentCoursesScreen extends StatefulWidget {
   const StudentCoursesScreen({super.key});
@@ -13,31 +15,38 @@ class StudentCoursesScreen extends StatefulWidget {
 }
 
 class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
-  final _service = StudentCoursesService();
+  late final StudentCoursesService _service;
   late Future<List<CourseDocument>> _documents;
+  String? _downloadingPath;
 
   @override
   void initState() {
     super.initState();
+    _service = StudentCoursesService(context.read<SessionHttpClient>());
     _documents = _service.fetchDocuments();
   }
 
-  @override
-  void dispose() {
-    _service.close();
-    super.dispose();
-  }
-
-  Future<void> _openDocument(Uri url) async {
+  Future<void> _downloadDocument(String pdfPath) async {
+    if (_downloadingPath != null) return;
+    setState(() => _downloadingPath = pdfPath);
     try {
-      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+      final bytes = await _service.downloadPdf(pdfPath);
+      if (!mounted) return;
+      final name = Uri.parse(pdfPath).pathSegments.lastOrNull;
+      await FilePicker.saveFile(
+        fileName: name != null && name.toLowerCase().endsWith('.pdf')
+            ? name
+            : 'cours.pdf',
+        bytes: bytes,
+      );
     } on Exception {
-      // Report the same failure when the platform cannot open the viewer.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible de télécharger le PDF.')),
+      );
+    } finally {
+      if (mounted) setState(() => _downloadingPath = null);
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Impossible d’ouvrir le PDF.')),
-    );
   }
 
   @override
@@ -85,11 +94,18 @@ class _StudentCoursesScreenState extends State<StudentCoursesScreen> {
                   ),
                   title: Text(document.title, style: AppTextStyles.body),
                   subtitle: Text(document.module),
-                  trailing: const Icon(
-                    Icons.open_in_new,
-                    color: AppColors.slate,
-                  ),
-                  onTap: () => _openDocument(document.url),
+                  trailing: _downloadingPath == document.pdfPath
+                      ? const SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: 'Téléchargement en cours',
+                          ),
+                        )
+                      : const Icon(Icons.download, color: AppColors.slate),
+                  onTap: _downloadingPath == null
+                      ? () => _downloadDocument(document.pdfPath)
+                      : null,
                 ),
               );
             },

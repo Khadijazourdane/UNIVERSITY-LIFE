@@ -3,7 +3,7 @@ import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
-const uploadDirectory = path.resolve('uploads', 'courses');
+export const uploadDirectory = path.resolve('uploads', 'courses');
 
 // Créer automatiquement le dossier s'il n'existe pas.
 mkdirSync(uploadDirectory, { recursive: true });

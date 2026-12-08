@@ -78,7 +78,12 @@ class HttpAuthService implements AuthService {
     final expiresAt = date is String ? DateTime.tryParse(date) : null;
     if (expiresAt == null || !expiresAt.isUtc) throw _invalidResponse;
     if (!expiresAt.isAfter(DateTime.now())) throw _sessionInvalid;
-    return AuthSession(role: role, expiresAt: expiresAt);
+    final firstName = user is Map<String, dynamic> ? user['prenom'] : null;
+    return AuthSession(
+      role: role,
+      expiresAt: expiresAt,
+      firstName: firstName is String ? firstName.trim() : null,
+    );
   }
 
   @override
