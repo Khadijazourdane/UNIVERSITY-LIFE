@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+
+import { createApp } from '../src/app.js';
+import { loadAuthConfig, loadRecoveryConfig } from '../src/config/env.js';
+import { createBrevoPasswordRecoveryMailer } from '../src/modules/auth/password-recovery.mailer.js';
+import { loadPrivateCourseStorage } from '../src/modules/files/private-course-storage.js';
+import { SESSION_COOKIE } from '../src/modules/auth/auth.transport.js';
+import worker from '../../deploy/gateway/worker.mjs';
+
+const origin = 'https://university-life.example';
+const token = randomBytes(32).toString('hex');
+
+test('Render exige une origine HTTPS autorisée et un secret de passerelle', () => {
+  assert.throws(() => loadAuthConfig({ RENDER: 'true', PUBLIC_APP_ORIGIN: origin }));
+  assert.throws(() => loadAuthConfig({
+    RENDER: 'true', PUBLIC_APP_ORIGIN: origin, DEPLOYMENT_GATEWAY_TOKEN: token,
+    AUTH_WEB_ORIGINS: origin, TRUST_PROXY_IP: '127.0.0.1',
+  }));
+  assert.deepEqual(loadAuthConfig({
+    RENDER: 'true', PUBLIC_APP_ORIGIN: origin, DEPLOYMENT_GATEWAY_TOKEN: token, AUTH_WEB_ORIGINS: origin,
+  }).gateway, { origin, token });
+});
+
+test('la passerelle préserve le cookie Web et refuse les en-têtes de proxy non authentifiés', async (t) => {
+  const server = createApp({
+    gateway: { origin, token }, webOrigins: [origin],
+    authService: { async login() {
+      return { user: { id_utilisateur: 1, role: 'etudiant' }, expiresAt: Date.now() + 5000, token: 'session-fixture' };
+    } },
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const login = (headers) => fetch(`${base}/api/auth/login`, {
+    method: 'POST', body: '{}',
+    headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Session-Transport': 'cookie', ...headers },
+  });
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+  assert.equal((await login({ 'X-Forwarded-Proto': 'https' })).status, 403);
+  assert.equal((await login({ 'X-UL-Gateway': token, 'X-UL-Client-IP': '127.0.0.1, spoof' })).status, 403);
+  const response = await login({ 'X-UL-Gateway': token, 'X-UL-Client-IP': '192.0.2.10', 'X-Forwarded-Proto': 'http' });
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get('Set-Cookie');
+  assert.match(cookie, /^__Host-ul_session=[^;]+;/);
+  for (const setting of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.ok(cookie.includes(setting));
+  assert.doesNotMatch(cookie, /Domain=/i);
+  assert.ok(!Object.hasOwn(await response.json(), 'accessToken'));
+});
+
+test('le Worker conserve une origine commune et transmet les identifiants uniquement à Express', async (t) => {
+  const env = { RENDER_ORIGIN: 'https://fixture.onrender.com', FIREBASE_HOSTING_ORIGIN: 'https://fixture.web.app',
+    GATEWAY_TOKEN: token };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, headers: options.headers, redirect: options.redirect });
+    return new Response('fixture', { headers: { 'Set-Cookie': 'fixture=yes' } });
+  });
+  const req = (path) => new Request(`${origin}${path}`, {
+    headers: { 'CF-Connecting-IP': '192.0.2.10', Cookie: 'session=fixture',
+      Authorization: 'Bearer fixture', 'X-UL-Gateway': 'spoof' },
+  });
+  const asset = await worker.fetch(req('/firebase-messaging-sw.js'), env);
+  assert.equal(calls[0].url.href, 'https://fixture.web.app/firebase-messaging-sw.js');
+  for (const key of ['Cookie', 'Authorization', 'X-UL-Gateway']) assert.ok(!calls[0].headers.has(key));
+  assert.ok(!asset.headers.has('Set-Cookie'));
+  const api = await worker.fetch(req('/api/auth/me'), env);
+  assert.equal(calls[1].url.href, 'https://fixture.onrender.com/api/auth/me');
+  assert.equal(calls[1].redirect, 'manual');
+  assert.equal(calls[1].headers.get('X-UL-Gateway'), token);
+  assert.equal(calls[1].headers.get('Cookie'), 'session=fixture');
+  assert.equal(api.headers.get('Cache-Control'), 'no-store');
+  assert.ok(api.headers.has('Set-Cookie'));
+});
+
+test('le mail de récupération Brevo utilise HTTPS et traite un refus sans exposer sa réponse', async () => {
+  const from = 'fixture@example.test';
+  const to = 'recipient@example.test';
+  const url = `${origin}/#/reset-password?token=fixture`;
+  const config = loadRecoveryConfig({
+    AUTH_RECOVERY_WEB_ORIGIN: origin, AUTH_RECOVERY_MAIL_TRANSPORT: 'brevo',
+    AUTH_BREVO_FROM: from, AUTH_BREVO_API_KEY: 'fixture',
+  });
+  const mailer = createBrevoPasswordRecoveryMailer({ ...config.brevo, send: async (target, request) => {
+    assert.equal(target, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(request.redirect, 'error');
+    const body = JSON.parse(request.body);
+    assert.equal(body.sender.email, from);
+    assert.deepEqual(body.to, [{ email: to }]);
+    assert.ok(body.textContent.includes(url));
+    return new Response('{}', { status: 201 });
+  } });
+  await mailer.sendPasswordRecovery({ to, url });
+  const refused = createBrevoPasswordRecoveryMailer({
+    ...config.brevo, send: async () => new Response('contenu du fournisseur', { status: 403 }),
+  });
+  await assert.rejects(refused.sendPasswordRecovery({ to, url }), { message: 'Message de récupération refusé.' });
+});
+
+test('le téléchargement PDF distant passe par l’autorisation du groupe et reste privé', async (t) => {
+  const storage = loadPrivateCourseStorage({
+    SUPABASE_STORAGE_URL: 'https://fixture.supabase.co',
+    SUPABASE_STORAGE_BUCKET: 'cours', SUPABASE_STORAGE_SERVICE_ROLE: 'fixture',
+  }, async (target, options) => {
+    assert.equal(target, 'https://fixture.supabase.co/storage/v1/object/authenticated/cours/sample.pdf');
+    assert.equal(options.headers.Authorization, 'Bearer fixture');
+    assert.equal(options.redirect, 'error');
+    return new Response('%PDF-fixture');
+  });
+  const server = createApp({
+    courseStorage: storage,
+    trustProxyIp: '127.0.0.1',
+    authService: { async me(value) { return { user: { id_utilisateur: Number(value), role: 'etudiant' } }; } },
+    studentRepository: { async getCoursePdf(id) { return id === 2 ? 'uploads/courses/sample.pdf' : null; } },
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const call = (userId) => fetch(`http://127.0.0.1:${server.address().port}/api/student/courses/3/pdf`, {
+    headers: { Cookie: `${SESSION_COOKIE}=${userId}`, 'X-Forwarded-Proto': 'https' },
+  });
+  assert.equal((await call(1)).status, 404);
+  const pdf = await call(2);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(await pdf.text(), '%PDF-fixture');
+});

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
@@ -23,20 +25,15 @@ class _TimetableScreenState extends State<TimetableScreen> {
     'Dimanche',
   ];
 
-  final _service = TimetableService();
+  late final TimetableService _service;
   late Future<List<Session>> _sessions;
   bool _showWeek = false;
 
   @override
   void initState() {
     super.initState();
+    _service = TimetableService(context.read<SessionHttpClient>());
     _sessions = _service.fetchSessions();
-  }
-
-  @override
-  void dispose() {
-    _service.close();
-    super.dispose();
   }
 
   @override

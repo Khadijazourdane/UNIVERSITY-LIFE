@@ -1,12 +1,10 @@
-
 import 'dart:convert';
 
-import '../../../core/network/api_client.dart';
-
+/// Décodage des réponses JSON de l'API professeur.
+/// Le transport (session, Bearer/cookie, en-tête anti-CSRF, déconnexion sur
+/// 401) est assuré par `SessionHttpClient`, injecté dans chaque service.
 class TeacherApiHelper {
-  TeacherApiHelper() : client = ApiClient.fromConfig();
-
-  final ApiClient client;
+  const TeacherApiHelper();
 
   Map<String, dynamic> object(dynamic data) {
     final decoded = data is String ? jsonDecode(data) : data;
@@ -16,9 +14,5 @@ class TeacherApiHelper {
   List<dynamic> list(dynamic data) {
     final decoded = data is String ? jsonDecode(data) : data;
     return List<dynamic>.from(decoded as List);
-  }
-
-  Map<String, dynamic> payload(dynamic response) {
-    return object(response);
   }
 }

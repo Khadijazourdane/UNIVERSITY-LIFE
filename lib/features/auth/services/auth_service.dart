@@ -11,6 +11,11 @@ abstract interface class AuthService {
 
   Future<void> requestPasswordRecovery({required String universityEmail});
 
+  Future<void> resetPassword({
+    required String token,
+    required String newPassword,
+  });
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,

@@ -42,23 +42,53 @@ export function loadPostgresConfig(env = process.env) {
     throw new Error(`La configuration PostgreSQL requiert ${missing.join(', ')}.`);
   }
 
+  const host = readHost(env.PGHOST ?? 'localhost', 'PGHOST');
+  const sslMode = env.PGSSLMODE?.trim();
+  const channelBinding = env.PGCHANNELBINDING?.trim();
+  if (sslMode && !['disable', 'verify-full'].includes(sslMode)) {
+    throw new Error('PGSSLMODE doit valoir disable ou verify-full.');
+  }
+  if (isNeonHost(host) && sslMode !== 'verify-full') {
+    throw new Error('Le profil PostgreSQL Neon exige PGSSLMODE=verify-full.');
+  }
+  if (channelBinding && !['disable', 'prefer'].includes(channelBinding)) {
+    throw new Error('Le pilote Node accepte PGCHANNELBINDING=disable ou prefer. Utilisez psql pour require.');
+  }
+  if (channelBinding === 'prefer' && sslMode !== 'verify-full') {
+    throw new Error('PGCHANNELBINDING=prefer exige PGSSLMODE=verify-full.');
+  }
   return {
-    host: readHost(env.PGHOST ?? 'localhost', 'PGHOST'),
+    host,
     port: readPort(env.PGPORT ?? '5432', 'PGPORT'),
     database: credentials.PGDATABASE,
     user: credentials.PGUSER,
     password: credentials.PGPASSWORD,
+    ...(sslMode === 'verify-full' && { ssl: { rejectUnauthorized: true } }),
+    ...(sslMode === 'disable' && { ssl: false }),
+    ...(channelBinding === 'prefer' && { enableChannelBinding: true }),
   };
 }
 
+export function isLocalPostgres(config) {
+  return ['localhost', '127.0.0.1', '::1'].includes(config?.host?.toLowerCase());
+}
+
+export function isNeonHost(host) {
+  return host.toLowerCase().replace(/\.$/, '').endsWith('.neon.tech');
+}
+
 export function loadConfig(env = process.env) {
+  const postgres = loadPostgresConfig(env);
+  if (postgres && isNeonHost(postgres.host) && postgres.user.endsWith('_owner')) {
+    throw new Error('Utilisez le rôle applicatif dédié pour démarrer Express sur Neon.');
+  }
   return {
     http: {
       host: readHost(env.HOST ?? '127.0.0.1', 'HOST'),
       port: readPort(env.PORT ?? '3001', 'PORT'),
     },
     corsOrigins: readCorsOrigins(env.CORS_ORIGINS ?? ''),
-    postgres: loadPostgresConfig(env),
+    postgres,
   };
 }
 export function loadAuthConfig(env = process.env) {
@@ -84,10 +114,53 @@ export function loadAuthConfig(env = process.env) {
     throw new Error('TLS_KEY_FILE et TLS_CERT_FILE doivent être renseignées ensemble.');
   }
 
+  const token = env.DEPLOYMENT_GATEWAY_TOKEN?.trim();
+  const publicOrigin = env.PUBLIC_APP_ORIGIN?.trim();
+  let gateway;
+  if (token || publicOrigin || env.RENDER === 'true') {
+    const [origin] = readCorsOrigins(publicOrigin ?? '', 'PUBLIC_APP_ORIGIN');
+    if (!/^[\da-f]{64}$/i.test(token ?? '') || !origin?.startsWith('https://')
+        || publicOrigin.includes(',') || !webOrigins.includes(origin) || trustProxyIp || keyFile) {
+      throw new Error('Vérifiez le secret de passerelle, l’origine HTTPS et AUTH_WEB_ORIGINS.');
+    }
+    gateway = { token, origin };
+  }
+
   return {
     ttlMs: ttlSeconds * 1000,
     webOrigins,
     trustProxyIp: trustProxyIp || undefined,
     tls: keyFile ? { keyFile, certFile } : null,
+    ...(gateway && { gateway }),
   };
+}
+
+export function loadRecoveryConfig(env = process.env) {
+  const webOrigin = env.AUTH_RECOVERY_WEB_ORIGIN?.trim();
+  if (!webOrigin) return null;
+  const [origin] = readCorsOrigins(webOrigin, 'AUTH_RECOVERY_WEB_ORIGIN');
+  if (!origin?.startsWith('https://') || webOrigin.includes(',')) {
+    throw new Error('AUTH_RECOVERY_WEB_ORIGIN doit désigner une seule origine HTTPS.');
+  }
+
+  const mailTransport = env.AUTH_RECOVERY_MAIL_TRANSPORT?.trim() || 'smtp';
+  if (mailTransport === 'brevo') {
+    const apiKey = env.AUTH_BREVO_API_KEY?.trim();
+    const from = env.AUTH_BREVO_FROM?.trim();
+    if (!apiKey || !/^[^\s@<>,]+@[^\s@<>,]+$/.test(from ?? '')) {
+      throw new Error('La récupération HTTPS exige AUTH_BREVO_API_KEY et AUTH_BREVO_FROM.');
+    }
+    return { webOrigin: origin, brevo: { apiKey, from } };
+  }
+  if (mailTransport !== 'smtp') throw new Error('Transports de récupération acceptés : smtp et brevo.');
+
+  const host = env.AUTH_SMTP_HOST?.trim();
+  const user = env.AUTH_SMTP_USER?.trim();
+  const password = env.AUTH_SMTP_PASSWORD;
+  const from = env.AUTH_SMTP_FROM?.trim();
+  if (!host || !user || !password || !/^[^\s@<>,]+@[^\s@<>,]+$/.test(from ?? '')) {
+    throw new Error('La récupération exige AUTH_SMTP_HOST, AUTH_SMTP_USER, AUTH_SMTP_PASSWORD et AUTH_SMTP_FROM.');
+  }
+  const port = readPort(env.AUTH_SMTP_PORT || '587', 'AUTH_SMTP_PORT');
+  return { webOrigin: origin, smtp: { host, port, user, password, from } };
 }

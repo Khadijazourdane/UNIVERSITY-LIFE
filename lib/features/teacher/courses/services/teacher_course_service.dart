@@ -1,19 +1,23 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 
 import '../models/course_file_model.dart';
 import '../../services/teacher_api_helper.dart';
 
 class TeacherCourseService {
-  final TeacherApiHelper _api = TeacherApiHelper();
+  TeacherCourseService(this._http);
+
+  final SessionHttpClient _http;
+  final TeacherApiHelper _json = const TeacherApiHelper();
 
   Future<List<CourseFileModel>> fetchCourses(
     String moduleId,
   ) async {
-    final response = await _api.client.dio.get(
-      '/api/teacher/modules/$moduleId/courses',
-    );
+    final data = await _http.get<dynamic>('/api/teacher/modules/$moduleId/courses');
 
-    final rows = _api.list(response.data);
+    final rows = _json.list(data);
 
     return rows.map((row) {
       final item = Map<String, dynamic>.from(row);
@@ -31,29 +35,37 @@ class TeacherCourseService {
     }).toList();
   }
 
+  /// Envoie le PDF en mémoire (octets) : `path` n'existe pas sur le Web.
   Future<void> publish({
     required String assignmentId,
     required String title,
-    required String filePath,
+    required String fileName,
+    required Uint8List bytes,
   }) async {
     final formData = FormData.fromMap({
       'assignmentId': assignmentId,
       'title': title,
-      'file': await MultipartFile.fromFile(
-        filePath,
-        filename: filePath.split(RegExp(r'[/\\]')).last,
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: fileName,
+        contentType: DioMediaType('application', 'pdf'),
       ),
     });
 
-    await _api.client.dio.post(
-      '/api/teacher/courses',
-      data: formData,
+    await _http.post<dynamic>('/api/teacher/courses', data: formData);
+  }
+
+  /// URL signée, valable une minute, pour ouvrir le PDF dans le navigateur
+  /// ou une application externe (qui n'a pas la session de l'application).
+  Future<Uri> fetchFileLink(String courseId) async {
+    final data = await _http.post<dynamic>(
+      '/api/teacher/courses/$courseId/file-link',
     );
+
+    return Uri.parse(_json.object(data)['url'].toString());
   }
 
   Future<void> delete(String courseId) async {
-    await _api.client.dio.delete(
-      '/api/teacher/courses/$courseId',
-    );
+    await _http.delete('/api/teacher/courses/$courseId');
   }
 }

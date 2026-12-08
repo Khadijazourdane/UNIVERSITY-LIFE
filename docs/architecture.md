@@ -5,7 +5,8 @@
 Flutter utilise les routes Auth du backend Express pour la connexion, la
 restauration de session, le changement de mot de passe et la déconnexion. Les
 écrans métier et leurs clients restent sous la responsabilité de leurs modules.
-L’écran de récupération indique que le parcours en ligne est en préparation.
+Flutter peut demander un lien et ouvrir le formulaire Web de réinitialisation.
+L’envoi nécessite le schéma EF-06 et un relais SMTP configuré.
 
 ## Point d’entrée et assemblage
 
@@ -24,6 +25,30 @@ libérés dans `dispose()`. Le passage à `authenticated` exige une réponse
 valide du serveur.
 
 ## Couches
+
+```mermaid
+flowchart LR
+    Android["Flutter Android · Bearer stocké de façon sécurisée"]
+    Web["Flutter Web · cookie HttpOnly et service worker"]
+    UI["GoRouter et AuthProvider · espaces par rôle"]
+    Transport["HttpAuthService et SessionHttpClient"]
+    API["Express HTTPS · session, CSRF, CORS et rôles"]
+    Repos["Dépôts SQL paramétrés"]
+    PG[("PostgreSQL local ou Neon")]
+    Mail["Relais SMTP · récupération de compte"]
+    FCM["Firebase Cloud Messaging · message générique"]
+    Android --> UI
+    Web --> UI
+    UI --> Transport
+    Transport --> API
+    API --> Repos --> PG
+    API --> Mail
+    API --> FCM
+    FCM -. notification Android .-> Android
+    FCM -. service worker Web .-> Web
+```
+
+Le diagramme décrit le transport commun et les services de la contribution Auth. Les clients HTTP des espaces étudiant, professeur et administrateur suivent encore le plan de raccordement de leurs propriétaires. [Recette d’intégration](integration-globale.md)
 
 - `lib/core/` contient les fondations techniques : configuration, thème,
   navigation, réseau et stockage.
@@ -59,7 +84,7 @@ Les fichiers DejaVu Sans et leur licence se trouvent dans
 | Fichier | Responsabilité |
 | --- | --- |
 | `lib/features/auth/services/auth_service.dart` | Interface consommée par le provider. |
-| `lib/features/auth/services/http_auth_service.dart` | Appels aux quatre routes Auth via le Dio commun. Les requêtes JSON Auth sont configurées localement et le comportement par défaut d’`ApiClient` reste en texte brut. |
+| `lib/features/auth/services/http_auth_service.dart` | Appels aux routes Auth et de récupération via le Dio commun. Les requêtes JSON Auth sont configurées localement et le comportement par défaut d’`ApiClient` reste en texte brut. |
 | `lib/core/network/auth_platform*.dart` | Adaptateur natif et certificat de développement en debug. Adaptateur Web avec envoi des cookies. |
 | `lib/core/network/session_http_client.dart` | Client métier fourni par l’application. JSON, multipart et PDF sur l’origine HTTPS de la session. |
 | `lib/core/storage/session_token_store.dart` | Stockage sécurisé du Bearer natif avec une clé par origine API. |
@@ -107,6 +132,21 @@ de ces routes demandent un raccordement métier séparé.
 
 Les signatures, les exemples compilables, le guide de raccordement et les
 résultats de validation figurent dans le [rapport du Lot 1](lot-1-session-http.md).
+
+### Session à mot de passe temporaire
+
+Quand le dépôt de comptes fournit l’état obligatoire, les réponses du login
+et de `me` exposent `passwordChangeRequired: true`. Express borne alors la
+session aux opérations Auth nécessaires et refuse les routes métier
+protégées avec un 403. Flutter utilise l’écran de changement existant,
+garde la déconnexion disponible et redirige les accès aux autres écrans.
+En cas de changement réussi, les anciennes sessions sont révoquées et
+l’utilisateur se reconnecte.
+
+Le dépôt Auth exige la colonne `public.utilisateur.changement_mdp_requis`.
+La fixture isolée fournit cette colonne. La migration officielle et les
+contrats de récupération, de PDF privés et de push figurent dans
+[le rapport de finalisation](finalisation-auth.md).
 
 Le bouton de déconnexion Admin existant passe par le provider commun. Une erreur
 de révocation affiche une action de fermeture locale distincte avec un message

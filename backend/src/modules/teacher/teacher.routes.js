@@ -5,14 +5,19 @@ import { createTeacherController } from './teacher.controller.js';
 import { createTeacherService } from './teacher.service.js';
 import { uploadCoursePdf } from '../../middleware/course-upload.js';
 
-export function createTeacherRouter({ authService, repository }) {
+export function createTeacherRouter({ authService, repository, fileLinks, courseStorage }) {
   const router = Router();
   const controller = createTeacherController(
-    createTeacherService(repository),
+    createTeacherService(repository, { fileLinks }),
+    courseStorage,
   );
 
   router.use(authenticate(authService));
   router.use(authorize('professeur'));
+
+  router.get('/profile', controller.profile);
+  router.get('/dashboard', controller.dashboard);
+  router.get('/timetable', controller.timetable);
 
   router.get('/modules', controller.modules);
   router.get('/modules/:moduleId/students', controller.students);
@@ -26,8 +31,13 @@ export function createTeacherRouter({ authService, repository }) {
   router.post('/sessions/:sessionId/attendance', controller.attendance);
 
   router.get('/modules/:moduleId/courses', controller.courses);
-  router.post('/courses',uploadCoursePdf.single('file'),controller.publishCourse,);
+  router.post('/courses', uploadCoursePdf.single('file'), controller.publishCourse);
+  router.get('/courses/:courseId/file', controller.downloadCourse);
+  router.post('/courses/:courseId/file-link', controller.courseFileLink);
   router.delete('/courses/:courseId', controller.deleteCourse);
+
+  router.get('/notifications', controller.notifications);
+  router.post('/notifications/:notificationId/read', controller.readNotification);
 
   return router;
 }

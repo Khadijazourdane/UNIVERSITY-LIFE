@@ -93,7 +93,6 @@ class EtudiantsScreen extends StatelessWidget {
         onCreate: (context) => _openForm(context, service),
         onEdit: (context, student) =>
             _openForm(context, service, student: student),
-        onDelete: (student) => service.delete(student.id),
         onView: (context, student) => showAdminDetailsDialog(
           context,
           title: student.fullName,

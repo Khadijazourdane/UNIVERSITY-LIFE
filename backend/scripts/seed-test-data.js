@@ -1,29 +1,27 @@
 // Données de test : un compte par rôle + un petit référentiel académique.
-// Utilisation (après les migrations 001 à 007) :
-//   PowerShell : $env:SEED_PASSWORD="<mot de passe, 12 caractères minimum>"; npm run db:seed
-// Le mot de passe n'est jamais écrit dans le dépôt. À ne jamais lancer sur une base de production.
+// Utilisation après 001_schema.sql : renseigner SEED_PASSWORD localement, puis npm run db:seed.
 // Les mots de passe sont hachés avec le même service Argon2id que l'authentification.
-import { loadPostgresConfig } from '../src/config/env.js';
+import { isLocalPostgres, loadPostgresConfig } from '../src/config/env.js';
 import { createPool } from '../src/db/pool.js';
 import { createArgon2PasswordService } from '../src/modules/auth/auth.password.js';
 
-const PASSWORD = process.env.SEED_PASSWORD ?? '';
 const DOMAIN = 'edu.uiz.ac.ma';
 
-if (PASSWORD.length < 12) {
-  console.error('Définissez SEED_PASSWORD (12 caractères minimum) dans votre terminal.');
+const config = loadPostgresConfig();
+if (!isLocalPostgres(config)) {
+  console.error('Le seed de test exige une configuration PostgreSQL locale.');
   process.exit(1);
 }
 
-const config = loadPostgresConfig();
-if (!config) {
-  console.error('Renseignez PGDATABASE, PGUSER et PGPASSWORD dans backend/.env.');
+const password = process.env.SEED_PASSWORD ?? '';
+if (password.length < 12) {
+  console.error('Renseignez SEED_PASSWORD localement avec au moins 12 caractères.');
   process.exit(1);
 }
 
 const pool = createPool(config);
 const passwords = await createArgon2PasswordService();
-const hash = await passwords.hash(PASSWORD);
+const hash = await passwords.hash(password);
 
 async function insertUser(client, nom, prenom, login, role) {
   const result = await client.query(
@@ -125,7 +123,7 @@ try {
 
     await client.query('COMMIT');
     console.log('Données de test créées.');
-    console.log('Mot de passe de tous les comptes : celui de SEED_PASSWORD.');
+    console.log(`Mot de passe de tous les comptes : ${PASSWORD}`);
     console.log(`admin@${DOMAIN} | prof1@${DOMAIN} | prof2@${DOMAIN}`);
     console.log(`etu1@${DOMAIN} | etu2@${DOMAIN} | etu3@${DOMAIN}`);
   }

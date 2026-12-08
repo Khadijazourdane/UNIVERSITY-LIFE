@@ -15,5 +15,4 @@ class TeacherService {
   Future<void> update(String id, Map<String, Object?> data) =>
       _api.put('$_path/$id', data);
 
-  Future<void> delete(String id) => _api.delete('$_path/$id');
 }

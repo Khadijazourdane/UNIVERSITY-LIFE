@@ -1,12 +1,16 @@
-export function createTeacherService(repository) {
+const GRADE_TYPES = ['ds', 'tp', 'examen'];
+
+export function createTeacherService(repository, { fileLinks } = {}) {
+  function professorNotFound() {
+    const error = new Error('PROFESSOR_NOT_FOUND');
+    error.status = 404;
+    return error;
+  }
+
   async function requireTeacher(userId) {
     const teacherId = await repository.findTeacherId(userId);
 
-    if (!teacherId) {
-      const error = new Error('PROFESSOR_NOT_FOUND');
-      error.status = 404;
-      throw error;
-    }
+    if (!teacherId) throw professorNotFound();
 
     return teacherId;
   }
@@ -16,6 +20,24 @@ export function createTeacherService(repository) {
   }
 
   return {
+    async getProfile(userId) {
+      const profile = await repository.getProfile(
+        await requireTeacher(userId),
+      );
+
+      if (!profile) throw professorNotFound();
+
+      return profile;
+    },
+
+    async getDashboard(userId) {
+      return repository.getDashboard(await requireTeacher(userId));
+    },
+
+    async getTimetable(userId) {
+      return repository.getTimetable(await requireTeacher(userId));
+    },
+
     async getModules(userId) {
       return repository.getModules(await requireTeacher(userId));
     },
@@ -43,14 +65,19 @@ export function createTeacherService(repository) {
         throw new Error('INVALID_GRADES');
       }
 
+      // `value: null` demande l'effacement d'un brouillon.
       for (const grade of grades) {
+        const validValue =
+          grade.value === null ||
+          (typeof grade.value === 'number' &&
+            Number.isFinite(grade.value) &&
+            grade.value >= 0 &&
+            grade.value <= 20);
+
         if (
           !validId(grade.studentId) ||
-          !['ds', 'tp', 'examen'].includes(grade.type) ||
-          typeof grade.value !== 'number' ||
-          !Number.isFinite(grade.value) ||
-          grade.value < 0 ||
-          grade.value > 20
+          !GRADE_TYPES.includes(grade.type) ||
+          !validValue
         ) {
           throw new Error('INVALID_GRADE');
         }
@@ -62,13 +89,18 @@ export function createTeacherService(repository) {
         grades,
       );
     },
-        async publishGrades(userId, moduleId) {
-      if (!validId(moduleId)) throw new Error('INVALID_MODULE_ID');
 
-      const published = await repository.publishGrades(
-        await requireTeacher(userId),
-        Number(moduleId),
-      );
+    // `type` (ds, tp, examen) est facultatif : absent, tout le module est publié.
+    async publishGrades(userId, moduleId, type) {
+      if (!validId(moduleId)) throw new Error('INVALID_MODULE_ID');
+      if (type !== undefined && !GRADE_TYPES.includes(type)) {
+        throw new Error('INVALID_GRADE');
+      }
+
+      const teacherId = await requireTeacher(userId);
+      const published = type === undefined
+        ? await repository.publishGrades(teacherId, Number(moduleId))
+        : await repository.publishGrades(teacherId, Number(moduleId), type);
 
       if (!published) throw new Error('NO_GRADES_TO_PUBLISH');
 
@@ -146,15 +178,65 @@ export function createTeacherService(repository) {
       return result;
     },
 
-    async deleteCourse(userId, courseId) {
+    async getCourseFile(userId, courseId) {
       if (!validId(courseId)) throw new Error('INVALID_COURSE_ID');
 
-      const deleted = await repository.deleteCourse(
+      const course = await repository.getCourseFile(
         await requireTeacher(userId),
         Number(courseId),
       );
 
-      if (!deleted) throw new Error('COURSE_NOT_FOUND');
+      if (!course) throw new Error('COURSE_NOT_FOUND');
+
+      return course;
+    },
+
+    // Lien signé de courte durée pour ouvrir le PDF dans un navigateur ou une
+    // application externe. Les droits sont vérifiés ici, une seule fois.
+    async createCourseFileLink(userId, courseId) {
+      if (!validId(courseId)) throw new Error('INVALID_COURSE_ID');
+
+      const course = await repository.getCourseFile(
+        await requireTeacher(userId),
+        Number(courseId),
+      );
+
+      if (!course) throw new Error('COURSE_NOT_FOUND');
+
+      return fileLinks.create(course.id_cours);
+    },
+
+    // Retourne le nom du fichier PDF dont la ligne vient d'être supprimée.
+    async deleteCourse(userId, courseId) {
+      if (!validId(courseId)) throw new Error('INVALID_COURSE_ID');
+
+      const file = await repository.deleteCourse(
+        await requireTeacher(userId),
+        Number(courseId),
+      );
+
+      if (!file) throw new Error('COURSE_NOT_FOUND');
+
+      return file;
+    },
+
+    async getNotifications(userId) {
+      await requireTeacher(userId);
+
+      return repository.getNotifications(userId);
+    },
+
+    async markNotificationRead(userId, notificationId) {
+      if (!validId(notificationId)) throw new Error('INVALID_NOTIFICATION_ID');
+
+      await requireTeacher(userId);
+
+      const found = await repository.markNotificationRead(
+        userId,
+        Number(notificationId),
+      );
+
+      if (!found) throw new Error('NOTIFICATION_NOT_FOUND');
     },
   };
 }
