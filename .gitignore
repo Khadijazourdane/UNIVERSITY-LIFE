@@ -75,3 +75,7 @@ app.*.map.json
 # Instance locale de notifications push
 /web/firebase-push-config.js
 /android/app/google-services.json
+
+/backend/certs/
+/backend/uploads/
+.vscode/

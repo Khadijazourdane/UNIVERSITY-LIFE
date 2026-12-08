@@ -85,8 +85,9 @@ async function start(t, { withStudentRepository = true, withCoursePdfs = false, 
       const file = join(uploadDirectory, name);
       await copyFile(sample, file);
       t.after(() => unlink(file));
-      course.filePath = `uploads/courses/${name}`;
-      storedCoursePaths.push(course.filePath);
+      const legacyPath = `uploads/courses/${name}`;
+      course.filePath = course.id === 1 ? legacyPath : name;
+      storedCoursePaths.push(legacyPath);
     }
     courses.push({
       id: 3, group: 10, title: 'Support mal configuré', module: 'Algorithmique',
@@ -116,18 +117,20 @@ async function start(t, { withStudentRepository = true, withCoursePdfs = false, 
       async createFiliere(values) { return { id: 42, ...values }; },
       async deleteFiliere() { return true; },
     },
-    adminAttestationsRepository: createAdminAttestationsRepository({
-      async query(sql, [id, pdf]) {
+    adminAttestationsRepository: createAdminAttestationsRepository(null, {
+      async commit(operation) {
+        return operation({ async query(sql, [id, pdf]) {
         assert.match(sql, /document_pdf = \$2/);
         assert.equal(typeof pdf, 'string');
         assert.match(pdf, /^JVBERi0/);
         const item = attestations.find(({ request }) => request.id === id);
         if (!item || item.request.status === 'refused' || item.pdf) {
-          return { rowCount: 0 };
+          return { rows: [] };
         }
         item.pdf = pdf;
         item.request.status = 'accepted';
-        return { rowCount: 1 };
+        return { rows: [{ id_utilisateur: item.userId }] };
+        } });
       },
     }),
     studentRepository: withStudentRepository ? createStudentRepository({

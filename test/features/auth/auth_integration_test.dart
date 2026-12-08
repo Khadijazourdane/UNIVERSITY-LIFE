@@ -7,12 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:provider/provider.dart';
 
 import 'package:university_life/app.dart';
 import 'package:university_life/core/navigation/app_routes.dart';
 import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/api_exception.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/notifications/push_installation_store.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
 import 'package:university_life/features/admin/dashboard/screens/admin_dashboard_screen.dart';
@@ -22,20 +22,10 @@ import 'package:university_life/features/auth/screens/login_screen.dart';
 import 'package:university_life/features/auth/services/http_auth_service.dart';
 import 'package:university_life/features/student/dashboard/screens/student_dashboard_screen.dart';
 import 'package:university_life/features/teacher/teacher_shell.dart';
-import 'package:university_life/features/teacher/modules/models/teacher_module_model.dart';
-import 'package:university_life/features/teacher/modules/providers/teacher_module_provider.dart';
-import 'package:university_life/features/teacher/modules/services/teacher_module_service.dart';
-import 'package:university_life/features/teacher/notifications/providers/teacher_notification_provider.dart';
-import 'package:university_life/features/teacher/notifications/services/teacher_notification_service.dart';
 
 const _token = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const _email = 'exemple@edu.uiz.ac.ma';
 const _password = 'mot-de-passe-du-test';
-
-class _EmptyTeacherModules implements TeacherModuleService {
-  @override
-  Future<List<TeacherModule>> fetchModules() async => [];
-}
 
 class _MemoryStore implements SessionTokenStore {
   _MemoryStore([this.token]);
@@ -102,6 +92,46 @@ HttpAuthService _service(SessionTokenStore? store, _Responder reply) {
   final client = ApiClient(baseUri: Uri.parse('https://auth.example.test'));
   client.dio.httpClientAdapter = _Adapter(reply);
   return HttpAuthService(client, tokenStore: store);
+}
+
+// Transport des services professeur : réponses minimales par route, ce qui
+// suffit à ouvrir l'espace professeur sans appeler un vrai serveur.
+SessionHttpClient _teacherApi() {
+  final client = ApiClient(baseUri: Uri.parse('https://api.example.test'));
+  client.dio.httpClientAdapter = _Adapter((options) {
+    final path = options.uri.path;
+    expect(path, startsWith('/api/teacher/'));
+    final body = switch (path) {
+      '/api/teacher/profile' => jsonEncode({
+        'id_professeur': 3,
+        'nom': 'Alaoui',
+        'prenom': 'Laila',
+        'email': 'laila@uiz.ac.ma',
+        'specialite': 'Informatique',
+      }),
+      '/api/teacher/dashboard' => jsonEncode({
+        'modules': 0,
+        'groupes': 0,
+        'etudiants': 0,
+        'cours': 0,
+        'seances_aujourdhui': <Object>[],
+      }),
+      _ => '[]',
+    };
+    return ResponseBody.fromString(
+      body,
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  });
+  final session = Object();
+  return SessionHttpClient(
+    client: client,
+    currentSession: () => session,
+    onSessionInvalidated: (_) async {},
+  );
 }
 
 Future<void> _submitLogin(WidgetTester tester) async {
@@ -525,21 +555,16 @@ void main() {
       await tester.pumpWidget(
         UniversityLifeApp(
           authService: service,
-          roleProviders: () => [
-            ChangeNotifierProvider(
-              create: (_) => TeacherModuleProvider(_EmptyTeacherModules()),
-            ),
-            ChangeNotifierProvider(
-              create: (_) =>
-                  TeacherNotificationProvider(TeacherNotificationService()),
-            ),
-          ],
+          sessionClient: role == 'professeur' ? _teacherApi() : null,
         ),
       );
       await tester.pumpAndSettle();
       await _submitLogin(tester);
       await tester.pumpAndSettle();
       expect(find.byType(screen), findsOneWidget);
+      if (role == 'professeur') {
+        expect(find.text('Bonjour, Laila.'), findsOneWidget);
+      }
       final router = GoRouter.of(tester.element(find.byType(screen)));
       expect(router.routeInformationProvider.value.uri.path, path);
       if (role == 'admin') {

@@ -60,6 +60,111 @@ export function createAdminRepository(pool) {
   }
 
   return {
+    async createAccount({
+  firstName,
+  lastName,
+  email,
+  passwordHash,
+  role,
+  groupId,
+  speciality,
+}) {
+  if (role !== 'etudiant' && role !== 'professeur') {
+    throw new Error('INVALID_ACCOUNT');
+  }
+
+  const client = await pool.connect();
+  let discard = false;
+
+  try {
+    await client.query('BEGIN');
+
+    const user = await client.query(
+      `INSERT INTO utilisateur (
+         nom, prenom, email, mot_de_passe,
+         role, changement_mdp_requis
+       )
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       RETURNING id_utilisateur`,
+      [
+        lastName,
+        firstName,
+        email,
+        passwordHash,
+        role,
+      ],
+    );
+
+    const userId = user.rows[0].id_utilisateur;
+    let profile;
+
+    if (role === 'etudiant') {
+      profile = await client.query(
+        `INSERT INTO etudiant (
+           id_utilisateur, id_groupe
+         )
+         VALUES ($1, $2)
+         RETURNING id_etudiant AS id,
+                   id_groupe AS "groupId"`,
+        [userId, groupId],
+      );
+    } else {
+      profile = await client.query(
+        `INSERT INTO professeur (
+           id_utilisateur, specialite
+         )
+         VALUES ($1, $2)
+         RETURNING id_professeur AS id,
+                   specialite AS speciality`,
+        [userId, speciality],
+      );
+    }
+
+    await client.query('COMMIT');
+
+    return {
+      ...profile.rows[0],
+      firstName,
+      lastName,
+      email,
+    };
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      discard = true;
+    }
+
+    throw toBusinessError(error, 'REFERENCE_NOT_FOUND');
+  } finally {
+    client.release(discard);
+  }
+},
+    async updateAccount(id, { role, firstName, lastName, email, groupId, speciality }) {
+      const student = role === 'etudiant';
+      const profile = student ? 'etudiant' : 'professeur';
+      const field = student ? 'id_groupe' : 'specialite';
+      const property = student ? 'groupId' : 'speciality';
+      return one(
+        `WITH selected AS (
+           SELECT u.id_utilisateur, u.email FROM utilisateur u
+           JOIN ${profile} p USING (id_utilisateur)
+           WHERE p.id_${profile} = $1 AND u.role = $6 FOR UPDATE OF u
+         ), identity AS (
+           UPDATE utilisateur u SET prenom = $2, nom = $3, email = $4
+           FROM selected s WHERE u.id_utilisateur = s.id_utilisateur
+           RETURNING u.id_utilisateur, u.prenom, u.nom, u.email, s.email AS previous_email
+         ), invalid_links AS (
+           UPDATE reinitialisation_mdp r SET date_revocation = clock_timestamp()
+           FROM identity i WHERE r.id_utilisateur = i.id_utilisateur AND i.email <> i.previous_email
+             AND r.date_utilisation IS NULL AND r.date_revocation IS NULL
+         )
+         UPDATE ${profile} p SET ${field} = $5 FROM identity i WHERE p.id_utilisateur = i.id_utilisateur
+         RETURNING p.id_${profile} AS id, i.prenom AS "firstName", i.nom AS "lastName",
+                   i.email, p.${field} AS "${property}"`,
+        [id, firstName, lastName, email, student ? groupId : speciality, role],
+      );
+    },
     // ---------- Filières ----------
     async getFilieres() {
       const result = await pool.query(

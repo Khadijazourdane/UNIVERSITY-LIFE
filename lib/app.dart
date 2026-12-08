@@ -24,11 +24,16 @@ class UniversityLifeApp extends StatefulWidget {
   const UniversityLifeApp({
     super.key,
     this.authService,
+    this.sessionClient,
     this.roleProviders = buildTeacherProviders,
   });
 
   final AuthService? authService;
   final List<SingleChildWidget> Function() roleProviders;
+
+  /// Transport des services métier. Par défaut il est construit avec le
+  /// service d'authentification ; ce paramètre permet de l'injecter (tests).
+  final SessionHttpClient? sessionClient;
 
   @override
   State<UniversityLifeApp> createState() => _UniversityLifeAppState();
@@ -45,6 +50,7 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
   @override
   void initState() {
     super.initState();
+    _sessionClient = widget.sessionClient;
     _authProvider = AuthProvider(
       service: widget.authService ?? _createAuthService(),
     );
@@ -69,13 +75,15 @@ class _UniversityLifeAppState extends State<UniversityLifeApp> {
       configureAuthClient(client.dio);
       final apiUri = Uri.parse(client.dio.options.baseUrl);
       final tokenStore = kIsWeb ? null : SecureSessionTokenStore(apiUri);
-      final sessionClient = SessionHttpClient(
-        client: client,
-        tokenStore: tokenStore,
-        currentSession: () => _authProvider.state.session,
-        onSessionInvalidated: (session) =>
-            _authProvider.invalidateSession(session),
-      );
+      final sessionClient =
+          _sessionClient ??
+          SessionHttpClient(
+            client: client,
+            tokenStore: tokenStore,
+            currentSession: () => _authProvider.state.session,
+            onSessionInvalidated: (session) =>
+                _authProvider.invalidateSession(session),
+          );
       final config = PushConfiguration.fromEnvironment();
       final pushStore = config == null
           ? null

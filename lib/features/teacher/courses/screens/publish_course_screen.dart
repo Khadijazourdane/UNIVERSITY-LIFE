@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
@@ -94,10 +96,18 @@ class _PublishCourseScreenState extends State<PublishCourseScreen> {
       return;
     }
 
-    final filePath = _selectedFile!.path;
+    // Lecture des octets : fonctionne sur le Web comme sur Android.
+    final Uint8List bytes;
 
-    if (filePath == null || filePath.isEmpty) {
+    try {
+      bytes = await _selectedFile!.readAsBytes();
+    } catch (_) {
       _showMessage('Impossible de lire le fichier PDF.');
+      return;
+    }
+
+    if (bytes.isEmpty) {
+      _showMessage('Le fichier PDF est vide.');
       return;
     }
 
@@ -107,6 +117,9 @@ class _PublishCourseScreenState extends State<PublishCourseScreen> {
       _showMessage('Aucune affectation trouvée pour ce groupe.');
       return;
     }
+
+    // L'écran a pu être fermé pendant la lecture du fichier.
+    if (!mounted) return;
 
     setState(() {
       _isSubmitting = true;
@@ -119,7 +132,8 @@ class _PublishCourseScreenState extends State<PublishCourseScreen> {
         moduleId: widget.module.id,
         assignmentId: assignmentId,
         title: _titleController.text.trim(),
-        filePath: filePath,
+        fileName: _selectedFile!.name,
+        bytes: bytes,
       );
 
       if (!mounted) return;

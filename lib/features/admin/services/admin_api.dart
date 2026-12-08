@@ -1,29 +1,32 @@
-import 'package:dio/dio.dart';
-
+import 'package:university_life/core/network/api_exception.dart';
+import 'package:university_life/core/network/session_http_client.dart';
 
 String asText(Object? value) => value?.toString() ?? '';
 class AdminApi {
-  AdminApi({Dio? dio})
-      : _dio =
-      dio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'http://127.0.0.1:3000',
-              connectTimeout: const Duration(seconds: 5),
-              receiveTimeout: const Duration(seconds: 5),
-            ),
-          );
+  AdminApi();
 
   static final AdminApi shared = AdminApi();
 
-  final Dio _dio;
+  SessionHttpClient? _client;
+
+  /// Branche le client de session (appelé par le tableau de bord admin).
+  void attach(SessionHttpClient client) => _client = client;
+
+  SessionHttpClient get _http =>
+      _client ??
+          (throw const ApiException(
+            kind: ApiFailureKind.unknown,
+            code: 'API_NOT_CONFIGURED',
+          ));
+
+  static String _url(String path) =>
+      path.startsWith('/api/') ? path : '/api$path';
 
   Future<List<T>> fetchAll<T>(
       String path,
       T Function(Map<String, dynamic> json) fromJson,
       ) async {
-    final response = await _dio.get<List<dynamic>>(path);
-    final items = response.data;
+    final items = await _http.get<List<dynamic>>(_url(path));
 
     if (items == null) {
       throw FormatException('Liste manquante pour $path.');
@@ -36,14 +39,12 @@ class AdminApi {
   }
 
   Future<void> post(String path, Map<String, Object?> body) async {
-    await _dio.post<void>(path, data: body);
+    await _http.post<dynamic>(_url(path), data: body);
   }
 
   Future<void> put(String path, Map<String, Object?> body) async {
-    await _dio.put<void>(path, data: body);
+    await _http.put<dynamic>(_url(path), data: body);
   }
 
-  Future<void> delete(String path) async {
-    await _dio.delete<void>(path);
-  }
+  Future<void> delete(String path) => _http.delete(_url(path));
 }

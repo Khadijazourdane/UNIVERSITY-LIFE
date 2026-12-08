@@ -27,8 +27,18 @@ class TeacherNotificationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Marque la notification comme lue côté serveur, puis met la liste à jour
+  /// sur place (sans rechargement ni écran de chargement). En cas d'échec,
+  /// la liste est resynchronisée avec le serveur.
   Future<void> markAsRead(String id) async {
-    await _service.markAsRead(id);
-    await load();
+    try {
+      await _service.markAsRead(id);
+      notifications = [
+        for (final n in notifications) n.id == id ? n.markAsRead() : n,
+      ];
+      notifyListeners();
+    } catch (_) {
+      await load();
+    }
   }
 }

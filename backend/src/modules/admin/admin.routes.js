@@ -4,9 +4,14 @@ import { authorize } from '../../middleware/authorize.js';
 import { createAdminController } from './admin.controller.js';
 import { createAdminService } from './admin.service.js';
 
-export function createAdminRouter({ authService, repository }) {
+export function createAdminRouter({
+  authService,
+  repository,
+  passwords,
+  planningRouter,
+}) {
   const router = Router();
-  const controller = createAdminController(createAdminService(repository));
+  const controller = createAdminController(createAdminService(repository, passwords));
 
   router.use(authenticate(authService));
   router.use(authorize('admin'));
@@ -37,8 +42,12 @@ export function createAdminRouter({ authService, repository }) {
   router.delete('/affectations/:id', controller.deleteAffectation);
 
   router.get('/professeurs', controller.professeurs);
+  router.post('/professeurs', controller.createTeacher);
+  router.put('/professeurs/:id', controller.updateTeacher);
   router.get('/etudiants', controller.etudiants);
+  router.post('/etudiants', controller.createStudent);
+  router.put('/etudiants/:id', controller.updateStudent);
   router.put('/etudiants/:id/groupe', controller.setStudentGroup);
-
+  if (planningRouter) router.use(planningRouter);
   return router;
 }
