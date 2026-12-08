@@ -19,6 +19,7 @@ import { createStudentRepository } from './modules/student/student.repository.js
 import { createAdminAttestationsRepository } from './modules/admin/admin-attestations.repository.js';
 import { createPushRepository } from './modules/push/push.repository.js';
 import { createFirebaseMessaging, createPushSender } from './modules/push/push.sender.js';
+import { createBusinessNotifications } from './modules/push/business-notifications.js';
 
 async function createListener(app, tls) {
   if (!tls) return createServer(app);
@@ -89,6 +90,7 @@ async function startServer() {
         console.warn('Expéditeur Firebase indisponible.');
       }
     }
+    const pushSender = createPushSender({ repository: pushRepository, messaging });
     server = await createListener(createApp({
       corsOrigins,
       webOrigins,
@@ -100,7 +102,8 @@ async function startServer() {
       studentRepository,
       trustProxyIp,
       pushRepository,
-      pushSender: createPushSender({ repository: pushRepository, messaging }),
+      pushSender,
+      businessNotifications: pool ? createBusinessNotifications({ pool, pushSender }) : undefined,
     }), tls);
     try {
       const listening = once(server, 'listening');

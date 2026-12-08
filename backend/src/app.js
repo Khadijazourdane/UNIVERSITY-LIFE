@@ -23,6 +23,7 @@ export function createApp({
   recoveryService,
   pushRepository,
   pushSender,
+  businessNotifications,
   teacherRepository,
   adminRepository,
   adminAttestationsRepository,
@@ -38,6 +39,7 @@ export function createApp({
 
   app.locals.authService = authService;
   app.locals.pushSender = pushSender;
+  app.locals.businessNotifications = businessNotifications;
 
   app.use(helmet());
   const parseJson = express.json({ limit: '100kb' });
