@@ -79,6 +79,7 @@ const adminErrors = new Map([
   ['NOT_FOUND', [404, 'Élément introuvable.']],
   ['INVALID_PLANNING', [400, 'Date, jour, horaires ou salle invalides.']],
   ['PLANNING_HAS_ATTENDANCE', [409, 'Cette séance contient des données d’appel.']],
+  ['PLANNING_CONFLICT', [409, 'Conflit d’horaire : la salle, le professeur ou le groupe est déjà occupé à ce moment.']],
   ['INVALID_ANNOUNCEMENT', [400, 'Le titre et le message de l’annonce sont requis.']],
   ['DUPLICATE', [409, 'Cet élément existe déjà.']],
   ['IN_USE', [409, 'Suppression impossible : cet élément est encore utilisé.']],
