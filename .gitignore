@@ -79,3 +79,5 @@ app.*.map.json
 /backend/certs/
 /backend/uploads/
 .vscode/
+/.wrangler/
+/deploy/gateway/.wrangler/

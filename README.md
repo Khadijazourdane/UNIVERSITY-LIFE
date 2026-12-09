@@ -44,3 +44,4 @@ le guide backend. Les écritures d’essai sont réservées aux bases de test.
 - [Livraison locale et vérifications Neon](docs/livraison-soutenance.md)
 - [Matrice de conformité et preuves](docs/matrice-livraison.md)
 - [Déploiement Internet gratuit](docs/deploiement-gratuit.md)
+- [Livraison du 11 décembre et retour arrière](docs/livraison-11-decembre.md)

@@ -1,0 +1,11 @@
+/*
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/firebase-messaging-sw.js
+  Cache-Control: no-cache
+/firebase-push-config.js
+  Cache-Control: no-cache

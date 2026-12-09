@@ -1,8 +1,9 @@
 const apiPath = /^(?:\/api(?:\/|$)|\/health$)/;
+const backendDomains = ['.onrender.com', '.alwaysdata.net', '.trycloudflare.com'];
 
-function origin(value, domain) {
+function origin(value, domains) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || !url.hostname.endsWith(domain)
+  if (url.protocol !== 'https:' || !domains.some((domain) => url.hostname.endsWith(domain))
       || url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash) {
     throw new Error('Invalid deployment origin');
   }
@@ -32,8 +33,9 @@ export default {
       headers.set('X-UL-Client-IP', clientIp);
     }
     try {
-      const target = api ? origin(env.RENDER_ORIGIN, '.onrender.com')
-        : origin(env.FIREBASE_HOSTING_ORIGIN, '.web.app');
+      if (!api && env.ASSETS) return await env.ASSETS.fetch(new Request(request, { headers }));
+      const target = api ? origin(env.BACKEND_ORIGIN ?? env.RENDER_ORIGIN, backendDomains)
+        : origin(env.FIREBASE_HOSTING_ORIGIN, ['.web.app']);
       target.pathname = source.pathname;
       target.search = source.search;
       const upstream = await fetch(target, {
