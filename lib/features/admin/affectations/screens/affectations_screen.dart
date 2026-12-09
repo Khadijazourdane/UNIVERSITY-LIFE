@@ -19,6 +19,7 @@ class AffectationsScreen extends StatelessWidget {
       }) async {
     final teachers = await TeacherService().fetchAll();
     final modules = await ModuleService().fetchAll();
+    final groups = await GroupService().fetchAll();
     if (!context.mounted) return false;
 
     final values = await showAdminFormDialog(
@@ -45,6 +46,16 @@ class AffectationsScreen extends StatelessWidget {
           options: [
             for (final module in modules)
               AdminOption(value: module.id, label: module.name),
+          ],
+        ),
+        AdminField(
+          key: 'groupId',
+          label: 'Groupe',
+          type: AdminFieldType.dropdown,
+          initialValue: assignment?.groupId,
+          options: [
+            for (final group in groups)
+              AdminOption(value: group.id, label: group.name),
           ],
         ),
       ],
