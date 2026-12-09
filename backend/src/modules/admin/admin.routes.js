@@ -16,6 +16,8 @@ export function createAdminRouter({
   router.use(authenticate(authService));
   router.use(authorize('admin'));
 
+  router.get('/dashboard', controller.dashboard);
+
   router.get('/filieres', controller.filieres);
   router.post('/filieres', controller.createFiliere);
   router.put('/filieres/:id', controller.updateFiliere);

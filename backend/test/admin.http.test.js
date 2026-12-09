@@ -25,6 +25,9 @@ function createFakeRepository(overrides = {}) {
     async createFiliere(data) { return { id: 2, ...data }; },
     async deleteFiliere() { return true; },
     async createAffectation() { return { id: 1 }; },
+    async getDashboard() {
+      return { students: 3, teachers: 2, filieres: 3, groups: 3, modules: 12, pendingAttestations: 1 };
+    },
     ...overrides,
   };
 }
@@ -343,4 +346,17 @@ test('POST etudiants : groupe invalide refusé', async (t) => {
 
   assert.equal(response.status, 400);
   assert.equal((await response.json()).code, 'INVALID_GROUPE');
+});
+
+test('GET /dashboard renvoie les compteurs à l’administrateur seulement', async (t) => {
+  const call = await start(t, createFakeRepository());
+
+  const response = await call('/api/admin/dashboard');
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.students, 3);
+  assert.equal(data.pendingAttestations, 1);
+
+  assert.equal((await call('/api/admin/dashboard', { token: 'etu' })).status, 403);
+  assert.equal((await call('/api/admin/dashboard', { token: null })).status, 401);
 });

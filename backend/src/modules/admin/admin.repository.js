@@ -338,6 +338,20 @@ export function createAdminRepository(pool) {
       return remove('DELETE FROM affectation WHERE id_affectation = $1', id);
     },
 
+    // ---------- Tableau de bord : compteurs réels ----------
+    async getDashboard() {
+      const result = await pool.query(
+        `SELECT (SELECT COUNT(*) FROM etudiant)::int AS students,
+                (SELECT COUNT(*) FROM professeur)::int AS teachers,
+                (SELECT COUNT(*) FROM filiere)::int AS filieres,
+                (SELECT COUNT(*) FROM groupe)::int AS "groups",
+                (SELECT COUNT(*) FROM module)::int AS modules,
+                (SELECT COUNT(*) FROM demande_attestation
+                  WHERE statut = 'pending')::int AS "pendingAttestations"`,
+      );
+      return result.rows[0];
+    },
+
     // ---------- Listes nécessaires aux écrans d'affectation ----------
     async getProfesseurs() {
       const result = await pool.query(

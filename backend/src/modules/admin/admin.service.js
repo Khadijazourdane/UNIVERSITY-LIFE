@@ -255,6 +255,7 @@ export function createAdminService(repository, passwords) {
     // Listes pour les écrans d'affectation
     getProfesseurs: () => repository.getProfesseurs(),
     getEtudiants: () => repository.getEtudiants(),
+    getDashboard: () => repository.getDashboard(),
 
     // groupId absent, null ou vide : l'étudiant n'a plus de groupe.
     async setStudentGroup(studentId, body = {}) {
