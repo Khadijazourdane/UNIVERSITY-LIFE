@@ -89,6 +89,24 @@ export function createAdminPlanningRouter({ pool, businessNotifications }) {
       response.json(rows);
     });
 
+    // Refuse deux créneaux qui se chevauchent dans la même salle, ou pour le même professeur ou groupe.
+    async function assertNoClash(client, input, slotId) {
+      const { rows: [clash] } = await client.query(
+        `SELECT 1 FROM ${table} s2
+         JOIN affectation a2 ON a2.id_affectation = s2.id_affectation
+         JOIN affectation a1 ON a1.id_affectation = $1
+         WHERE s2.${when} = $2::${type}
+           AND s2.heure_debut < $4::time AND s2.heure_fin > $3::time
+           AND ($6::int IS NULL OR s2.${key} <> $6::int)
+           AND (lower(s2.salle) = lower($5::text)
+                OR a2.id_professeur = a1.id_professeur
+                OR a2.id_groupe = a1.id_groupe)
+         LIMIT 1`,
+        [input.assignmentId, input.when, input.startTime, input.endTime, input.room, slotId],
+      );
+      if (clash) throw new Error('PLANNING_CONFLICT');
+    }
+
     async function save(request, response) {
       const input = readSlot(request.body, dated);
       const slotId = request.params.id === undefined ? null : id(request.params.id);
@@ -113,6 +131,7 @@ export function createAdminPlanningRouter({ pool, businessNotifications }) {
           if (!previous) throw new Error('NOT_FOUND');
           if (previous.unchanged) return { value: slotId };
           if (!previous.allowed) throw new Error('PLANNING_HAS_ATTENDANCE');
+          await assertNoClash(client, input, slotId);
           await client.query(
             `UPDATE ${table} SET id_affectation = $1, ${when} = $2,
                 heure_debut = $3, heure_fin = $4, salle = $5 ${dated ? '' : ', id_groupe = $7'}
@@ -124,6 +143,7 @@ export function createAdminPlanningRouter({ pool, businessNotifications }) {
             `SELECT ${key} AS id FROM ${table} WHERE ${same} LIMIT 1`, values,
           );
           if (existing) return { value: existing.id };
+          await assertNoClash(client, input, null);
           const { rows: [created] } = await client.query(
             `INSERT INTO ${table} (id_affectation, ${when}, heure_debut, heure_fin, salle ${dated ? '' : ', id_groupe'})
              VALUES ($1, $2, $3, $4, $5 ${dated ? '' : ', $6'}) RETURNING ${key} AS id`,

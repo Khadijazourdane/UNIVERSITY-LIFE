@@ -1,5 +1,10 @@
 export function createAdminController(service) {
   return {
+    // Tableau de bord
+    async dashboard(req, res) {
+      res.json(await service.getDashboard());
+    },
+
     // Filières
     async filieres(req, res) {
       res.json(await service.getFilieres());
