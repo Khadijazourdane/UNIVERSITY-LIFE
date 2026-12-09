@@ -98,7 +98,7 @@ export function createAdminPlanningRouter({ pool, businessNotifications }) {
          WHERE s2.${when} = $2::${type}
            AND s2.heure_debut < $4::time AND s2.heure_fin > $3::time
            AND ($6::int IS NULL OR s2.${key} <> $6::int)
-           AND (lower(s2.salle) = lower($5::text)
+           AND (lower(btrim(s2.salle)) = lower($5::text)
                 OR a2.id_professeur = a1.id_professeur
                 OR a2.id_groupe = a1.id_groupe)
          LIMIT 1`,
@@ -111,6 +111,11 @@ export function createAdminPlanningRouter({ pool, businessNotifications }) {
       const input = readSlot(request.body, dated);
       const slotId = request.params.id === undefined ? null : id(request.params.id);
       const { value } = await businessNotifications.commit(async (client) => {
+        // Sérialise les écritures d’un même calendrier et d’un même jour, toutes affectations confondues.
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtext('university-life:' || $1::text), hashtext($2::text))`,
+          [table, input.when],
+        );
         const { rowCount } = await client.query(
           `SELECT id_affectation FROM affectation
            WHERE id_affectation = $1 AND id_groupe = $2

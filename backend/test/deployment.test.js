@@ -75,6 +75,55 @@ test('le Worker conserve une origine commune et transmet les identifiants unique
   assert.ok(api.headers.has('Set-Cookie'));
 });
 
+test('les assets locaux gardent le service worker sur la même origine que l’API', async (t) => {
+  const env = {
+    RENDER_ORIGIN: 'https://fixture.onrender.com',
+    GATEWAY_TOKEN: token,
+    ASSETS: { async fetch(request) {
+      assert.equal(request.url, `${origin}/firebase-messaging-sw.js`);
+      for (const key of ['Cookie', 'Authorization', 'X-UL-Gateway']) assert.ok(!request.headers.has(key));
+      return new Response('script');
+    } },
+  };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.href, 'https://fixture.onrender.com/api/auth/me');
+    assert.equal(options.headers.get('Cookie'), 'session=fixture');
+    assert.equal(options.headers.get('X-UL-Gateway'), token);
+    return new Response(null, { status: 401 });
+  });
+  const get = (path) => worker.fetch(new Request(`${origin}${path}`, { headers: {
+    'CF-Connecting-IP': '192.0.2.10', Cookie: 'session=fixture', Authorization: 'Bearer fixture',
+  } }), env);
+  assert.equal(await (await get('/firebase-messaging-sw.js')).text(), 'script');
+  assert.equal((await get('/api/auth/me')).status, 401);
+});
+
+test('la passerelle accepte les origines HTTPS alwaysdata et Quick Tunnel', async (t) => {
+  const upstreams = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.get('X-UL-Gateway'), token);
+    assert.equal(options.redirect, 'manual');
+    upstreams.push(url.href);
+    return new Response(null, { status: 401 });
+  });
+  const get = (backendOrigin) => worker.fetch(new Request(`${origin}/api/auth/me`, {
+    headers: { 'CF-Connecting-IP': '192.0.2.10' },
+  }), {
+    GATEWAY_TOKEN: token, BACKEND_ORIGIN: backendOrigin, RENDER_ORIGIN: 'https://fixture.onrender.com',
+  });
+  for (const target of ['https://fixture.alwaysdata.net', 'https://fixture.trycloudflare.com']) {
+    assert.equal((await get(target)).status, 401);
+  }
+  for (const target of ['https://fixture.trycloudflare.com.example', 'http://fixture.alwaysdata.net',
+    'https://fixture.alwaysdata.net/redirect', 'https://fixture.alwaysdata.net:8443',
+    'https://user@fixture.trycloudflare.com']) {
+    assert.equal((await get(target)).status, 503);
+  }
+  assert.deepEqual(upstreams, [
+    'https://fixture.alwaysdata.net/api/auth/me', 'https://fixture.trycloudflare.com/api/auth/me',
+  ]);
+});
+
 test('le mail de récupération Brevo utilise HTTPS et traite un refus sans exposer sa réponse', async () => {
   const from = 'fixture@example.test';
   const to = 'recipient@example.test';

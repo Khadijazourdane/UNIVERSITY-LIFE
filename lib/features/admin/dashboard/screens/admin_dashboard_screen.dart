@@ -6,6 +6,7 @@ import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
 import 'package:university_life/features/admin/affectations/screens/affectations_screen.dart';
 import 'package:university_life/features/admin/attestations/screens/attestations_screen.dart';
+import 'package:university_life/features/admin/dashboard/widgets/admin_dashboard_stats.dart';
 import 'package:university_life/features/admin/emplois_du_temps/screens/emplois_du_temps_screen.dart';
 import 'package:university_life/features/admin/etudiants/screens/etudiants_screen.dart';
 import 'package:university_life/features/admin/filieres/screens/filieres_screen.dart';
@@ -165,6 +166,8 @@ class AdminDashboardScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: AppDimensions.space16),
+          const AdminDashboardStats(),
           for (final (sectionTitle, entries) in _sections) ...[
             const SizedBox(height: AppDimensions.space24),
             Text(sectionTitle, style: AppTextStyles.sectionTitle),

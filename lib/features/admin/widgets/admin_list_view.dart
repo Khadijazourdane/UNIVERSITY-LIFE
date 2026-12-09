@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:university_life/core/network/api_exception.dart';
 import 'package:university_life/core/theme/app_colors.dart';
 import 'package:university_life/core/theme/app_dimensions.dart';
 import 'package:university_life/core/theme/app_text_styles.dart';
@@ -63,10 +64,16 @@ class _AdminListViewState<T> extends State<AdminListView<T>> {
   Future<void> _guard(Future<void> Function() action) async {
     try {
       await action();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
+      final message = switch (error) {
+        ApiException(code: 'PLANNING_CONFLICT') =>
+          'La salle, le professeur ou le groupe est déjà occupé sur ce créneau.',
+        ApiException(code: 'DUPLICATE') => 'Cet élément existe déjà.',
+        _ => 'Opération impossible. Réessayez.',
+      };
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Opération impossible. Réessayez.')),
+        SnackBar(content: Text(message)),
       );
     }
   }

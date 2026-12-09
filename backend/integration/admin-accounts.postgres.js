@@ -117,20 +117,22 @@ test('Express HTTPS et PostgreSQL · comptes temporaires, planning et interactio
   }
   const nonce = randomUUID().replaceAll('-', '').slice(0, 14);
   const email = (role) => `verification.${role}.${nonce}@edu.uiz.ac.ma`;
-  const emails = ['admin', 'prof', 'etu', 'other', 'renamed', 'rollback'].map(email);
+  const emails = ['admin', 'prof', 'second-prof', 'etu', 'other', 'renamed', 'rollback'].map(email);
   const password = randomUUID();
   const title = `Recette ${nonce}`;
   const groupIds = [];
-  let assignmentId;
+  const assignmentIds = [];
+  let otherModuleId;
   t.after(async () => {
     try {
-      if (assignmentId) {
+      for (const assignmentId of assignmentIds) {
         const { rows } = await pool.query('DELETE FROM cours WHERE id_affectation = $1 RETURNING fichier_pdf', [assignmentId]);
         for (const row of rows) await removeCourseFile(row.fichier_pdf);
         await pool.query('DELETE FROM emploi_du_temps WHERE id_affectation = $1', [assignmentId]);
         await pool.query('DELETE FROM seance WHERE id_affectation = $1', [assignmentId]);
         await pool.query('DELETE FROM affectation WHERE id_affectation = $1', [assignmentId]);
       }
+      if (otherModuleId) await pool.query('DELETE FROM module WHERE id_module = $1', [otherModuleId]);
       await pool.query('DELETE FROM notification WHERE id_groupe = ANY($1::int[])', [groupIds]);
       await pool.query('DELETE FROM utilisateur WHERE email = ANY($1::text[])', [emails]);
       await pool.query('DELETE FROM groupe WHERE id_groupe = ANY($1::int[])', [groupIds]);
@@ -154,7 +156,7 @@ test('Express HTTPS et PostgreSQL · comptes temporaires, planning et interactio
     check(status, post, '/api/auth/login', null, { email: email(role), password: current });
   const admin = (await login('admin')).data.accessToken;
   const { rows: [module] } = await pool.query(
-    `SELECT m.id_module, m.id_filiere FROM module m JOIN semestre s USING (id_semestre)
+    `SELECT m.id_module, m.id_filiere, m.id_semestre FROM module m JOIN semestre s USING (id_semestre)
      WHERE s.nom ILIKE '%S5%' OR s.nom ILIKE '%5%' ORDER BY m.id_module LIMIT 1`,
   );
   assert.ok(module, 'Le référentiel S5 doit déjà exister.');
@@ -169,6 +171,7 @@ test('Express HTTPS et PostgreSQL · comptes temporaires, planning et interactio
     firstName: 'Recette', lastName: 'Isolée', email: email(role), password, ...fields,
   });
   const teacher = (await check(201, post, '/api/admin/professeurs', admin, account('prof'))).data;
+  const otherTeacher = (await check(201, post, '/api/admin/professeurs', admin, account('second-prof'))).data;
   const [first, second] = await Promise.all([
     call(post, '/api/admin/etudiants', admin, account('etu', { groupId })),
     call(post, '/api/admin/etudiants', admin, account('etu', { groupId })),
@@ -204,23 +207,124 @@ test('Express HTTPS et PostgreSQL · comptes temporaires, planning et interactio
   assert.equal(teacherUpdate.data.speciality, 'Informatique');
   await check(200, get, '/api/auth/me', profSession);
   await check(403, get, '/api/admin/seances', studentSession);
-  const { data: assignment } = await check(201, post, '/api/admin/affectations', admin, {
-    teacherId: teacher.id, moduleId: module.id_module, groupId,
-  });
-  assignmentId = assignment.id;
+  async function createAssignment(teacherId, groupId, moduleId = module.id_module) {
+    const { data } = await check(201, post, '/api/admin/affectations', admin, {
+      teacherId, moduleId, groupId,
+    });
+    assignmentIds.push(data.id);
+    return data.id;
+  }
+  const assignmentId = await createAssignment(teacher.id, groupId);
+  const assignment = { teacherId: teacher.id, moduleId: module.id_module, groupId };
+  await check(409, post, '/api/admin/affectations', admin, assignment);
+  await check(400, post, '/api/admin/affectations', admin, { ...assignment, groupId: 2147483647 });
+  const assignmentPath = '/api/admin/affectations/' + assignmentId;
+  const { data: edited } = await check(200, put, assignmentPath, admin, { ...assignment, groupId: otherGroup });
+  assert.equal(edited.groupId, otherGroup);
+  const { data: restored } = await check(200, put, assignmentPath, admin, assignment);
+  assert.deepEqual({ teacherId: restored.teacherId, moduleId: restored.moduleId, groupId: restored.groupId }, assignment);
+  const { data: assignments } = await check(200, get, '/api/admin/affectations', admin);
+  assert.equal(assignments.find(({ id }) => id === assignmentId).groupId, groupId);
+  const { data: dashboard } = await check(200, get, '/api/admin/dashboard', admin);
+  assert.deepEqual(Object.keys(dashboard).sort(), ['filieres', 'groups', 'modules', 'pendingAttestations', 'students', 'teachers']);
+  assert.ok(Object.values(dashboard).every((count) => Number.isInteger(count) && count >= 0));
+  await check(403, get, '/api/admin/dashboard', profSession);
+  await check(403, get, '/api/admin/dashboard', studentSession);
+  await check(401, get, '/api/admin/dashboard');
+
+  async function planningNotificationCount() {
+    const { rows: [result] } = await pool.query(
+      `SELECT count(*)::int AS count FROM notification n
+       JOIN utilisateur u ON u.id_utilisateur = n.id_utilisateur
+       WHERE u.email = ANY($1::text[]) AND n.titre = 'Planning mis à jour'`, [emails],
+    );
+    return result.count;
+  }
+
   const slot = { date: '2030-12-09', startTime: '08:00', endTime: '09:00', room: title,
     teacherId: teacher.id, groupId, assignmentId };
   await check(400, post, '/api/admin/seances', admin, { ...slot, groupId: otherGroup });
   const { data: session } = await check(201, post, '/api/admin/seances', admin, slot);
+  const afterCreation = await planningNotificationCount();
+  assert.ok(afterCreation > 0);
   assert.equal((await check(201, post, '/api/admin/seances', admin, slot)).data.id, session.id);
+  assert.equal(await planningNotificationCount(), afterCreation);
   assert.ok((await check(200, get, '/api/admin/seances', admin)).data.some((item) => item.id === session.id));
   await check(200, put, `/api/admin/seances/${session.id}`, admin, { ...slot, endTime: '09:30' });
+  const { data: otherModule } = await check(201, post, '/api/admin/modules', admin, {
+    code: `R${nonce}`, name: `${title} conflit de planning`,
+    filiereId: module.id_filiere, semesterId: module.id_semestre,
+  });
+  otherModuleId = otherModule.id;
+  const teacherClash = { ...slot, room: `${title} P`, groupId: otherGroup,
+    assignmentId: await createAssignment(teacher.id, otherGroup, otherModuleId) };
+  const groupClash = { ...slot, room: `${title} G`, teacherId: otherTeacher.id,
+    assignmentId: await createAssignment(otherTeacher.id, groupId) };
+  const independent = { ...slot, teacherId: otherTeacher.id, groupId: otherGroup,
+    assignmentId: await createAssignment(otherTeacher.id, otherGroup) };
+  await pool.query('UPDATE seance SET salle = $2 WHERE id_seance = $1', [session.id, ' ' + title + ' ']);
+  const roomsClash = { ...independent, room: ' ' + title.toLowerCase() + ' ' };
+  const intersections = [['professeur', teacherClash], ['groupe', groupClash], ['salle', roomsClash]];
+  const beforeDatedRefusals = await planningNotificationCount();
+  for (const [, candidate] of intersections) {
+    const { data } = await check(409, post, '/api/admin/seances', admin, candidate);
+    assert.equal(data.code, 'PLANNING_CONFLICT');
+  }
+  assert.equal(await planningNotificationCount(), beforeDatedRefusals);
+  await pool.query('UPDATE seance SET salle = $2 WHERE id_seance = $1', [session.id, title]);
+  const { data: parallel } = await check(201, post, '/api/admin/seances', admin,
+    { ...independent, room: `${title} I` });
+  const beforeDatedEdit = await planningNotificationCount();
+  const { data: rejectedEdit } = await check(409, put, `/api/admin/seances/${parallel.id}`, admin, roomsClash);
+  assert.equal(rejectedEdit.code, 'PLANNING_CONFLICT');
+  assert.equal(await planningNotificationCount(), beforeDatedEdit);
+  await check(201, post, '/api/admin/seances', admin, { ...slot, startTime: '09:30', endTime: '10:00' });
   const attendance = `/api/teacher/sessions/${session.id}/attendance`;
   await check(200, post, attendance, profSession, { records: [{ studentId: student.id, isPresent: false }] });
   assert.equal((await check(200, get, '/api/student/absences', studentSession)).data.length, 1);
   assert.deepEqual((await check(200, get, '/api/student/absences', otherSession)).data, []);
+  const afterAttendance = await planningNotificationCount();
+  const attendanceSlot = { ...slot, room: ' ' + title + ' ', endTime: '09:30' };
+  await check(200, put, `/api/admin/seances/${session.id}`, admin, { ...attendanceSlot, room: title });
+  const { data: attendanceEdit } = await check(409, put, `/api/admin/seances/${session.id}`, admin,
+    { ...attendanceSlot, room: title + ' P' });
+  assert.equal(attendanceEdit.code, 'PLANNING_HAS_ATTENDANCE');
   await check(409, 'DELETE', `/api/admin/seances/${session.id}`, admin);
-  const { data: weekly } = await check(201, post, '/api/admin/emplois-du-temps', admin, { ...slot, day: 'Lundi' });
+  assert.equal(await planningNotificationCount(), afterAttendance);
+
+  const weeklySlot = { ...slot, day: 'Lundi' };
+  const { data: weekly } = await check(201, post, '/api/admin/emplois-du-temps', admin, weeklySlot);
+  const afterWeeklyCreation = await planningNotificationCount();
+  assert.equal((await check(201, post, '/api/admin/emplois-du-temps', admin, weeklySlot)).data.id, weekly.id);
+  for (const [, candidate] of intersections) {
+    const { data } = await check(409, post, '/api/admin/emplois-du-temps', admin, { ...candidate, day: 'Lundi' });
+    assert.equal(data.code, 'PLANNING_CONFLICT');
+  }
+  assert.equal(await planningNotificationCount(), afterWeeklyCreation);
+  const { data: adjacent } = await check(201, post, '/api/admin/emplois-du-temps', admin,
+    { ...weeklySlot, startTime: '09:00', endTime: '10:00' });
+  const beforeWeeklyEdit = await planningNotificationCount();
+  const { data: rejectedWeeklyEdit } = await check(409, put, `/api/admin/emplois-du-temps/${adjacent.id}`, admin, weeklySlot);
+  assert.equal(rejectedWeeklyEdit.code, 'PLANNING_CONFLICT');
+  assert.equal(await planningNotificationCount(), beforeWeeklyEdit);
+
+  const calendars = [
+    { path: '/api/admin/seances', field: 'date', values: ['2030-12-10', '2030-12-11', '2030-12-12'] },
+    { path: '/api/admin/emplois-du-temps', field: 'day', values: ['Mardi', 'Mercredi', 'Jeudi'] },
+  ];
+  for (const { path, field, values } of calendars) {
+    for (const [index, [resource, candidate]] of intersections.entries()) {
+      await t.test('collision concurrente ' + field + ' / ' + resource, async () => {
+        const timing = { [field]: values[index] };
+        const responses = await Promise.all([
+          call(post, path, admin, { ...slot, ...timing }),
+          call(post, path, admin, { ...candidate, ...timing }),
+        ]);
+        assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
+        assert.equal(responses.find(({ status }) => status === 409).data.code, 'PLANNING_CONFLICT');
+      });
+    }
+  }
   await check(200, put, `/api/admin/emplois-du-temps/${weekly.id}`, admin, { ...slot, day: 'Lundi', room: `${title} bis` });
   assert.ok((await check(200, get, '/api/admin/emplois-du-temps', admin)).data.some((item) => item.id === weekly.id));
   assert.ok((await check(200, get, '/api/student/timetable', studentSession)).data.some((item) => Object.values(item).includes(`${title} bis`)));
