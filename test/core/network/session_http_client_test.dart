@@ -8,6 +8,7 @@ import 'package:university_life/core/network/api_client.dart';
 import 'package:university_life/core/network/api_exception.dart';
 import 'package:university_life/core/network/session_http_client.dart';
 import 'package:university_life/core/storage/session_token_store.dart';
+import 'package:university_life/features/teacher/courses/services/teacher_course_service.dart';
 
 class _Store implements SessionTokenStore {
   String? token = 'fixture-bearer';
@@ -76,6 +77,62 @@ void main() {
       currentSession = null;
     },
   );
+
+  test('extends only the PDF publication deadline without retrying', () async {
+    final api = client(cookie: true);
+    final courses = TeacherCourseService(api);
+    final requests = <RequestOptions>[];
+    transport.dio.httpClientAdapter = _Adapter((request, body) {
+      requests.add(request);
+      expect(request.connectTimeout, ApiClient.connectTimeout);
+      expect(request.sendTimeout, ApiClient.sendTimeout);
+      expect(request.receiveTimeout, ApiClient.receiveTimeout);
+
+      if (request.uri.path == '/api/teacher/courses') {
+        expect(request.method, 'POST');
+        expect(
+          request.contentType,
+          startsWith('multipart/form-data; boundary='),
+        );
+        expect(utf8.decode(body), contains('%PDF-1.4'));
+        throw DioException.connectionTimeout(
+          timeout: const Duration(seconds: 60),
+          requestOptions: request,
+        );
+      }
+      return _json(200, {'url': 'https://api.example.test/course.pdf'});
+    });
+
+    await expectLater(
+      courses.publish(
+        assignmentId: '5',
+        title: 'PDF',
+        fileName: 'sample.pdf',
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4')),
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.kind,
+          'kind',
+          ApiFailureKind.timeout,
+        ),
+      ),
+    );
+    await courses.fetchFileLink('4');
+    await api.post<Object>('/api/admin/filieres', data: {'name': 'ADIA'});
+
+    expect(requests.map((request) => request.uri.path), [
+      '/api/teacher/courses',
+      '/api/teacher/courses/4/file-link',
+      '/api/admin/filieres',
+    ]);
+    expect(
+      requests.map(
+        (request) => request.extra[ApiClient.responseHeadersTimeoutOption],
+      ),
+      [const Duration(seconds: 60), null, null],
+    );
+  });
 
   test(
     'reads JSON and sends a Bearer only to the configured HTTPS origin',

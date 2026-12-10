@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'api_client.dart';
+
 @JS('localStorage')
 external _BrowserStorage get _storage;
 
@@ -114,9 +116,14 @@ class _SessionBrowserAdapter implements HttpClientAdapter {
           signal: controller.signal,
         ),
       ).toDart;
+      final configuredTimeout =
+          options.extra[ApiClient.responseHeadersTimeoutOption] as Duration?;
       final timeToHeaders =
-          (options.connectTimeout ?? Duration.zero) +
-          (body == null ? Duration.zero : options.sendTimeout ?? Duration.zero);
+          configuredTimeout ??
+          ((options.connectTimeout ?? Duration.zero) +
+              (body == null
+                  ? Duration.zero
+                  : options.sendTimeout ?? Duration.zero));
       final response = timeToHeaders == Duration.zero
           ? await responseFuture
           : await responseFuture.timeout(
