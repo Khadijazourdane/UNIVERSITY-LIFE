@@ -1,4 +1,5 @@
 const apiPath = /^(?:\/api(?:\/|$)|\/health$)/;
+const pushInstallationPath = /^\/api\/push\/installations\/[^/]+\/?$/;
 const backendDomains = ['.onrender.com', '.alwaysdata.net', '.trycloudflare.com'];
 
 function origin(value, domains) {
@@ -46,8 +47,12 @@ export default {
         return new Response(null, { status: 502 });
       }
       const response = new Response(upstream.body, upstream);
-      if (api) response.headers.set('Cache-Control', 'no-store');
-      else response.headers.delete('Set-Cookie');
+      if (api) {
+        // A proxy transformation can weaken the ETag that Push uses for If-Match.
+        response.headers.set('Cache-Control', pushInstallationPath.test(source.pathname) ? 'no-store, no-transform' : 'no-store');
+      } else {
+        response.headers.delete('Set-Cookie');
+      }
       return response;
     } catch {
       return new Response('Service temporairement indisponible.', {

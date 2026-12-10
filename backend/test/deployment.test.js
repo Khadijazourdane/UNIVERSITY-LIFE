@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import { test } from 'node:test';
 
 import { createApp } from '../src/app.js';
 import { loadAuthConfig, loadRecoveryConfig } from '../src/config/env.js';
+import { AuthError } from '../src/middleware/error-handler.js';
 import { createBrevoPasswordRecoveryMailer } from '../src/modules/auth/password-recovery.mailer.js';
 import { loadPrivateCourseStorage } from '../src/modules/files/private-course-storage.js';
 import { SESSION_COOKIE } from '../src/modules/auth/auth.transport.js';
@@ -73,6 +75,107 @@ test('le Worker conserve une origine commune et transmet les identifiants unique
   assert.equal(calls[1].headers.get('Cookie'), 'session=fixture');
   assert.equal(api.headers.get('Cache-Control'), 'no-store');
   assert.ok(api.headers.has('Set-Cookie'));
+  for (const path of ['/health', '/api/push/installations', '/api/push/installations-extra/id']) {
+    assert.equal((await worker.fetch(req(path), env)).headers.get('Cache-Control'), 'no-store');
+  }
+});
+
+test('la passerelle conserve la révision Push forte pour le Web et Android', async (t) => {
+  const installationId = '887512dd-4a84-45d5-9470-db7989bc049b';
+  const path = '/api/push/installations/' + installationId;
+  const backendOrigin = 'https://fixture.alwaysdata.net';
+  const env = { BACKEND_ORIGIN: backendOrigin, GATEWAY_TOKEN: token };
+  const webSession = 'fixture-web-session';
+  const androidSession = 'fixture-android-session';
+  const isSessionActive = (session) => [webSession, androidSession].includes(session);
+  const initialRevision = '"' + 'a'.repeat(43) + '"';
+  let revision = initialRevision;
+  let writes = 0;
+  const server = createApp({
+    gateway: { origin, token }, webOrigins: [origin],
+    authService: {
+      async me(session) {
+        if (!isSessionActive(session)) throw new AuthError('SESSION_INVALID');
+        return { user: { id_utilisateur: 1 } };
+      },
+      isSessionActive,
+    },
+    pushRepository: {
+      async find() {
+        return { installationId, platform: 'web', active: true, revision };
+      },
+      async register(update) {
+        update.ensureActive();
+        if (update.expectedRevision !== revision) throw new AuthError('PUSH_REVISION_CONFLICT');
+        assert.equal(update.userId, 1);
+        assert.equal(update.installationId, installationId);
+        assert.equal(update.fcmToken, 'fixture-fcm:' + update.platform);
+        revision = '"' + String(++writes).padStart(43, '0') + '"';
+        return { installationId, platform: update.platform, active: true, revision };
+      },
+    },
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(target.origin, backendOrigin);
+    assert.equal(target.pathname, path);
+    assert.equal(options.headers.get('X-UL-Gateway'), token);
+    const body = options.body ? await new Response(options.body).text() : undefined;
+    return new Promise((resolve, reject) => {
+      const upstream = request({
+        host: '127.0.0.1', port: server.address().port, path,
+        method: options.method, headers: Object.fromEntries(options.headers),
+      }, (response) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => resolve(new Response(Buffer.concat(chunks), {
+          status: response.statusCode, headers: response.headers,
+        })));
+      });
+      upstream.on('error', reject);
+      upstream.end(body);
+    });
+  });
+
+  const web = { Cookie: SESSION_COOKIE + '=' + webSession, Origin: origin, 'X-Session-Transport': 'cookie' };
+  const android = { Authorization: 'Bearer ' + androidSession, 'X-Session-Transport': 'bearer' };
+  const send = (method, headers, body) => worker.fetch(new Request(origin + path, {
+    method, headers: { 'CF-Connecting-IP': '192.0.2.10', ...headers }, body,
+  }), env);
+  const put = (headers, platform, expectedRevision) => send('PUT', {
+    ...headers, 'If-Match': expectedRevision, 'Content-Type': 'application/json',
+  }, JSON.stringify({ platform, fcmToken: 'fixture-fcm:' + platform }));
+
+  const initial = await send('GET', web);
+  assert.equal(initial.status, 200);
+  const [cache, transform] = initial.headers.get('Cache-Control').split(', ');
+  assert.equal(cache, 'no-store');
+  // Simulate an intermediary weakening validators when it may transform a response.
+  const browserRevision = transform === 'no-transform' ? initial.headers.get('ETag') : 'W/' + initial.headers.get('ETag');
+  const updated = await put(web, 'web', browserRevision);
+  assert.equal(updated.status, 200);
+  assert.equal(browserRevision, initialRevision);
+  assert.equal(updated.headers.get('Cache-Control'), 'no-store, no-transform');
+  assert.equal(updated.headers.get('ETag'), revision);
+  assert.deepEqual(await updated.json(), { installationId, platform: 'web', active: true });
+
+  const stale = await put(web, 'web', browserRevision);
+  assert.equal(stale.status, 412);
+  assert.equal((await stale.json()).error.code, 'PUSH_REVISION_CONFLICT');
+  assert.equal((await send('GET', {})).status, 401);
+  assert.equal((await put({ ...web, Origin: 'https://other.example' }, 'web', revision)).status, 403);
+
+  const current = await send('GET', android);
+  assert.equal(current.status, 200);
+  assert.equal(current.headers.get('ETag'), revision);
+  const native = await put(android, 'android', current.headers.get('ETag'));
+  assert.equal(native.status, 200);
+  assert.equal(native.headers.get('ETag'), revision);
+  assert.deepEqual(await native.json(), { installationId, platform: 'android', active: true });
+  assert.equal(writes, 2);
 });
 
 test('les assets locaux gardent le service worker sur la même origine que l’API', async (t) => {
