@@ -52,7 +52,11 @@ class TeacherCourseService {
       ),
     });
 
-    await _http.post<dynamic>('/api/teacher/courses', data: formData);
+    await _http.postWithResponseHeadersTimeout<dynamic>(
+      '/api/teacher/courses',
+      data: formData,
+      responseHeadersTimeout: const Duration(seconds: 60),
+    );
   }
 
   /// URL signée, valable une minute, pour ouvrir le PDF dans le navigateur

@@ -42,6 +42,17 @@ class SessionHttpClient {
   Future<T?> post<T>(String path, {Object? data}) async =>
       (await _request<T>('POST', path, data: data)).data;
 
+  Future<T?> postWithResponseHeadersTimeout<T>(
+    String path, {
+    Object? data,
+    required Duration responseHeadersTimeout,
+  }) async => (await _request<T>(
+    'POST',
+    path,
+    data: data,
+    responseHeadersTimeout: responseHeadersTimeout,
+  )).data;
+
   Future<T?> put<T>(String path, {Object? data}) async =>
       (await _request<T>('PUT', path, data: data)).data;
 
@@ -90,6 +101,7 @@ class SessionHttpClient {
     String path, {
     Object? data,
     String? expectedRevision,
+    Duration? responseHeadersTimeout,
     ResponseType responseType = ResponseType.json,
   }) async {
     final relative = Uri.tryParse(path);
@@ -122,6 +134,12 @@ class SessionHttpClient {
           responseType: responseType,
           followRedirects: false,
           maxRedirects: 0,
+          extra: responseHeadersTimeout == null
+              ? null
+              : {
+                  ApiClient.responseHeadersTimeoutOption:
+                      responseHeadersTimeout,
+                },
           headers: {
             if (token != null) 'Authorization': 'Bearer $token',
             'If-Match': ?expectedRevision,
